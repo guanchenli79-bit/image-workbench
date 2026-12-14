@@ -44,7 +44,6 @@ const TTL = 2 * 60 * 60 * 1000;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
 let polling = false;
-let historyEpoch = 0;
 let historyPersistQueue = Promise.resolve();
 let availableUpdate = false;
 let updateReady = false;
@@ -447,7 +446,7 @@ function listHistory() { return records.map(({files:mediaFiles,...rest})=>({...r
 function availableMedia(id,index) {
   const record=records.find(x=>x.id===id && x.status==='complete' && Date.now()<x.expiresAt);
   const name=Number.isInteger(index) && index>=0 ? record?.files?.[index] : null;
-  if(!name)throw new Error('生成文件已过期或不存在，请重新生成');
+  if(!name||path.basename(name)!==name)throw new Error('生成文件已过期或不存在，请重新生成');
   return {record,file:path.join(files().media,name)};
 }
 async function saveResult(id,index) {
@@ -458,6 +457,75 @@ async function saveResult(id,index) {
   if(chosen.canceled)return false;
   await fsp.copyFile(file,chosen.filePath);return true;
 }
+function selectedRecords(ids) {
+  if(!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'))throw new Error('请先选择任务');
+  const selected=new Set(ids);
+  return records.filter(record=>selected.has(record.id));
+}
+
+async function saveMany(ids) {
+  requireLicense();
+  const selected=selectedRecords(ids);
+  const items=selected.flatMap(record=>record.status==='complete' ?
+    (record.files||[]).map((_,index)=>({id:record.id,index})) : []);
+  if(!items.length)throw new Error('没有可保存的作品');
+  const choice=await dialog.showOpenDialog(mainWindow,{
+    title:'选择批量保存位置',properties:['openDirectory','createDirectory']
+  });
+  if(choice.canceled)return null;
+  requireLicense();
+  const destination=choice.filePaths[0];
+  let saved=0;
+  const batchId=crypto.randomUUID().slice(0,8);
+  for(const {id,index} of items){
+    try{
+      const {file}=availableMedia(id,index);
+      const name='画境-'+batchId+'-'+path.basename(file);
+      await fsp.copyFile(file,path.join(destination,name),fsp.constants.COPYFILE_EXCL);
+      saved++;
+    }catch(error){
+      if(error.code==='ENOSPC')break;
+    }
+  }
+  return {saved,failed:items.length-saved};
+}
+
+async function removeHistory(ids) {
+  requireLicense();
+  const selected=ids===undefined ? records.slice() : selectedRecords(ids);
+  if(!selected.length)return {cleared:false,count:0};
+  const action=ids===undefined?'清空历史':'删除所选';
+  const {response}=await dialog.showMessageBox(mainWindow,{
+    type:'warning',title:action,message:'确定删除这 '+selected.length+' 条历史任务吗？',
+    detail:'对应的本机临时文件将一起删除，无法恢复。已另存的文件会保留，服务端任务可能继续运行。',
+    buttons:['取消',action],defaultId:0,cancelId:0,noLink:true
+  });
+  if(response!==1)return {cleared:false,count:0};
+  requireLicense();
+  // Only remove records shown in the confirmation, including when new tasks arrive meanwhile.
+  const targets=new Set(selected);
+  const removed=records.filter(record=>targets.has(record));
+  records=records.filter(record=>!targets.has(record));
+  try{
+    await persistRecords();
+  }catch(error){
+    records.push(...removed);
+    records.sort((a,b)=>b.createdAt-a.createdAt);
+    await persistRecords();
+    throw error;
+  }
+  const media=files().media;
+  const cleanup=[];
+  for(const record of removed){
+    for(const name of record.files||[]){
+      if(path.basename(name)===name)cleanup.push(fsp.rm(path.join(media,name),{force:true}));
+    }
+  }
+  const results=await Promise.allSettled(cleanup);
+  if(results.some(result=>result.status==='rejected'))throw new Error('历史记录已删除，部分临时文件被占用，暂时无法清理');
+  return {cleared:true,count:removed.length};
+}
+
 async function copyImage(id,index) {
   requireLicense();
   const {record,file}=availableMedia(id,index);
@@ -510,8 +578,7 @@ async function resultBuffer(settingsSnapshot,item,type) {
 }
 async function completeRecord(record,items,settingsSnapshot) {
   const names=[];
-  const epoch=historyEpoch;
-  const active=()=>epoch===historyEpoch&&records.includes(record);
+  const active=()=>records.includes(record);
   try {
     for(let i=0;i<items.length;i++) {
       if(!active())throw new Error('任务已从历史中清除');
@@ -689,7 +756,7 @@ function registerIpc() {
     if(model.requiredRefs && !references.length)throw new Error('该模型需要至少一张参考图');
     const sizing=resolveSize(model,input.presetId,prompt,input.referenceDimensions,type==='image'?input.resolutionId:undefined);
     const snapshot={...settings};
-    const record={id:crypto.randomUUID(),type,modelId:model.id,modelName:model.label,baseUrl:settings.baseUrl,prompt,presetId:input.presetId,resolution:sizing.resolution,actualRatio:sizing.ratio,actualSize:sizing.size,status:'submitting',progress:0,createdAt:Date.now(),files:[]};
+    const record={id:crypto.randomUUID(),type,modelId:model.id,modelName:model.label,baseUrl:settings.baseUrl,prompt,presetId:input.presetId,resolution:sizing.resolution,actualRatio:sizing.ratio,actualSize:sizing.size,seconds:type==='video'?Number(input.seconds):undefined,status:'submitting',progress:0,createdAt:Date.now(),files:[]};
     records.unshift(record);await persistRecords();
     try {
       const result=type==='image'?await generateImage(snapshot,{prompt},model,sizing,references):await generateVideo(snapshot,{prompt,seconds:input.seconds},model,sizing,references);
@@ -700,22 +767,10 @@ function registerIpc() {
     } catch(error) {if(!records.includes(record))return {id:record.id,status:'cleared'};record.status='failed';record.error=error.message;await persistRecords();throw error;}
   });
   ipcMain.handle('history:list',async()=>{requireLicense();await pruneExpired();return listHistory();});
-  ipcMain.handle('history:clear',async()=>{
-    requireLicense();
-    const count=records.length;
-    if(count){
-      const {response}=await dialog.showMessageBox(mainWindow,{type:'warning',title:'清空历史任务？',message:`确定清空全部 ${count} 条历史任务吗？`,detail:'未另存的本机临时图片和视频会一起删除，无法恢复。正在生成的服务端任务可能继续运行。',buttons:['取消','清空历史'],defaultId:0,cancelId:0,noLink:true});
-      if(response!==1)return {cleared:false,count:0};
-    }
-    historyEpoch++;
-    records=[];
-    await persistRecords();
-    const mediaDir=files().media;
-    for(const entry of await fsp.readdir(mediaDir,{withFileTypes:true})){
-      if(entry.isFile())await fsp.rm(path.join(mediaDir,entry.name),{force:true});
-    }
-    return {cleared:true,count};
-  });
+  ipcMain.handle('history:clear',()=>removeHistory());
+  ipcMain.handle('history:remove',(_,ids)=>removeHistory(ids));
+  ipcMain.handle('history:save-many',(_,ids)=>saveMany(ids));
+  ipcMain.handle('history:copy-image',(_,id,index)=>copyImage(id,index));
   ipcMain.handle('history:save',async(_,id,index)=>{requireLicense();return saveResult(id,index);});
   ipcMain.handle('history:copy-prompt',(_,id)=>{
     requireLicense();
