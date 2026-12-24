@@ -9,6 +9,11 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="activation.css">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="form.css">
+  <link rel="stylesheet" href="library.css">
+  <link rel="stylesheet" href="prompts.css">
+  <link rel="stylesheet" href="prices.css">
+  <link rel="stylesheet" href="production.css">
 </head>
 <body>
   <section id="activationScreen" class="activation-screen" aria-labelledby="activationTitle">
@@ -45,7 +50,9 @@
       <nav class="nav-list" aria-label="工作区">
         <button class="nav-item active" data-view="image"><i data-icon="image"></i>图像</button>
         <button class="nav-item" data-view="video"><i data-icon="video"></i>视频</button>
-        <button class="nav-item" data-view="history"><i data-icon="history"></i>历史</button>
+        <button id="batchButton"><i data-icon="batch"></i>批量创作<span id="queueChip" hidden></span></button>
+        <button class="nav-item" data-view="history" ><i data-icon="history"></i>历史</button>
+        <button id="libraryButton"><i data-icon="folder"></i>我的作品</button>
       </nav>
       <div class="top-actions">
         <button id="updateButton" class="accent" hidden>发现新版本</button>
@@ -79,13 +86,19 @@
         </div>
         <div class="line art-meta" id="artMeta" hidden><span id="artDetail"></span><span id="artTime"></span></div>
         <div class="art-actions" id="artActions" hidden>
-          <button id="quoteArt" title="引用提示词、模型、画幅和分辨率"><i data-icon="quote"></i>引用</button>
+          <button id="favoriteArt" class="round-star" title="收藏到我的作品" aria-label="收藏到我的作品"><i data-icon="star"></i></button>
+          <div class="quote-control pair"><button id="quoteArt"  title="引用提示词、模型、画幅和分辨率"><i data-icon="quote"></i>引用</button>
+            <button id="quoteOptions" class="tail" title="选择引用内容" aria-label="选择引用内容" aria-expanded="false"><i data-icon="down"></i></button>
+            <div id="quoteMenu" hidden><button id="onlyPrompt">仅引用提示词</button><button id="onlyParams">仅引用参数</button><button id="wholeQuote">引用提示词和参数</button></div>
+          </div>
           <button id="referenceArt"><i data-icon="addImage"></i>作参考</button>
-          <div class="copy-control">
-            <button id="copyArt" aria-expanded="false" aria-controls="copyMenu"><i data-icon="copy"></i>复制<i data-icon="down"></i></button>
+          <button id="againArt" title="按这次生成的设置重新提交一次，可能产生费用"><i data-icon="sync"></i>再来一张</button>
+          <button id="retryTask" hidden>重新查询</button>
+          <div class="copy-control pair">
+            <button id="copyArt" title="直接复制图像"><i data-icon="copy"></i>复制</button><button class="tail" id="copyOptions" aria-label="其他复制选项" aria-expanded="false" aria-controls="copyMenu"><i data-icon="down"></i></button>
             <div id="copyMenu" hidden><button id="copyPixels">复制图像</button><button id="copyWords">复制提示词</button></div>
           </div>
-          <button id="saveArt" class="accent"><i data-icon="save"></i><span id="saveLabel">保存原图</span></button>
+          <div class="pair save-pair"><button id="saveArt" class="accent"><i data-icon="save"></i><span id="saveLabel">保存原图</span></button><button id="saveOptions" class="tail" title="保存位置、另存为和自动保存" aria-label="保存选项"><i data-icon="down"></i></button></div>
         </div>
         <section class="filmstrip">
           <div class="line"><h3>最近创作</h3><button id="allHistoryButton" class="link">全部历史<i data-icon="out"></i></button></div>
@@ -95,10 +108,10 @@
       </aside>
 
       <main class="creation-pane" id="creationView">
-        <div class="line pane-title"><h1 id="formTitle">图像创作</h1><button id="resetForm"><i data-icon="reset"></i>重置</button></div>
+        <div class="line pane-title"><h1 id="formTitle">图像创作</h1><div class="inline"><button id="undoForm" class="link" hidden>撤销</button><button id="resetForm"><i data-icon="reset"></i>重置</button></div></div>
         <div class="fields">
           <section class="field">
-            <div class="line"><label for="promptInput">提示词</label><div class="inline"><span id="promptCount">0 / 8000</span><button id="expandPromptButton" class="icon-button" title="展开提示词输入框" aria-label="展开提示词输入框" aria-expanded="false"><i data-icon="expand"></i></button></div></div>
+            <div class="line"><label for="promptInput">提示词</label><div class="inline"><span id="promptCount">0 / 8000</span><button id="starPrompt" class="icon-button" title="收藏提示词" aria-label="收藏提示词"><i data-icon="star"></i></button><button id="browsePrompts" class="icon-button" title="提示词收藏夹" aria-label="提示词收藏夹"><i data-icon="folder"></i></button><button id="improvePrompt" class="link" title="AI 优化提示词"><i data-icon="spark"></i>优化</button><button id="expandPromptButton"  class="icon-button" title="展开提示词输入框" aria-label="展开提示词输入框" aria-expanded="false"><i data-icon="expand"></i></button></div></div>
             <div class="prompt-input-wrap">
               <textarea id="promptInput" maxlength="8000" placeholder="描述你想创作的画面、风格与细节……"></textarea>
             </div>
@@ -123,16 +136,17 @@
         </div>
         <div class="action-bar">
           <p id="resolvedSize"></p><p id="videoResolvedSize" hidden></p>
-          <button class="generate-button" id="generateButton"><i data-icon="spark"></i><span>生成图像</span></button>
+          <div class="line order-options" id="orderOptions"><span>生成数量</span><div id="batchCount" role="group" aria-label="生成请求数量"><button aria-pressed="true" data-n="1">1</button><button aria-pressed="false" data-n="2">2</button><button aria-pressed="false" data-n="4">4</button><input id="customCount" type="number" min="1" max="20" placeholder="自定" aria-label="自定义请求数量 1 到 20"></div><button id="estimateCost" class="link" title="按渠道、模型及分辨率设置预估单价"></button></div>
+          <button class="generate-button"  id="generateButton"><i data-icon="spark"></i><span>生成图像</span></button>
         </div>
       </main>
 
       <section id="historyView" hidden>
-        <div class="line pane-title"><h1>全部历史</h1><button class="danger" id="clearHistoryButton">清空历史</button></div>
+        <div class="line pane-title"><h1>全部历史</h1><input type="search" id="searchHistory" placeholder="搜索提示词、模型或日期" aria-label="搜索历史"><label class="unsaved"><input type="checkbox" id="unsavedOnly"> 仅未保存</label><button class="danger" id="clearHistoryButton">清空历史</button></div>
         <div class="filter-bar">
           <select id="historyModel" aria-label="按模型筛选"></select>
           <select id="historyDate" aria-label="按时间筛选"><option value="">全部时间</option><option value="today">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
-          <select id="historyStatus" aria-label="按任务状态筛选"><option value="">全部状态</option><option value="working">生成中</option><option value="complete">已完成</option><option value="failed">生成失败</option><option value="expired">已过期</option></select>
+          <select id="historyStatus" aria-label="按任务状态筛选"><option value="">全部状态</option><option value="working">生成中</option><option value="complete">已完成</option><option value="failed">生成失败</option><option value="expired">已过期</option><option value="cancelled">已取消</option></select>
           <label><input type="checkbox" id="selectAll"> 全选</label><span class="hint" id="selectedCount"></span>
           <button id="compareSelected" disabled><i data-icon="compare"></i>对比</button>
           <button id="saveSelected" class="accent" disabled><i data-icon="save"></i>批量保存</button>
@@ -174,16 +188,23 @@
     <div class="viewer-stage" id="previewStage"><img id="imagePreview" alt="放大的图片" draggable="false"></div>
   </dialog>
   <dialog class="viewer" id="compareDialog" aria-label="作品对比">
-    <div class="viewer-tools"><h2>作品对比</h2><select id="compareA" aria-label="左侧作品"></select><button id="swapCompare" aria-label="交换左右"><i data-icon="swap"></i></button><select id="compareB" aria-label="右侧作品"></select><button id="closeCompare" aria-label="关闭对比"><i data-icon="close"></i></button></div>
+    <div class="viewer-tools"><h2>作品对比</h2><select id="compareA" aria-label="左侧作品"></select><button id="swapCompare" aria-label="交换左右"><i data-icon="swap"></i></button><select id="compareB" aria-label="右侧作品"></select><button id="compareZoom" title="滚轮同步缩放，拖动画面移动，拖动中线比较">100%</button><button id="closeCompare"  aria-label="关闭对比"><i data-icon="close"></i></button></div>
     <div id="compareStage" class="viewer-stage">
-      <img id="rightImage" alt="右侧作品"><img id="leftImage" alt="左侧作品">
+      <img id="rightImage" alt="右侧作品"><div id="leftClip"><img id="leftImage" alt="左侧作品"></div>
       <div class="divider"><i data-icon="swap"></i></div>
       <input type="range" id="compareSlider" aria-label="拖动对比分界线" min="0" max="100" value="50">
     </div>
+    <div id="diffInfo"></div>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="record-params.js"></script>
   <script src="studio.js"></script>
+  <script src="form.js"></script>
+  <script src="library.js"></script>
+  <script src="prompts.js"></script>
+  <script src="prices.js"></script>
+  <script src="sheet.js"></script>
+  <script src="production.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

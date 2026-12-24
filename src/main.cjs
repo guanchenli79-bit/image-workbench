@@ -31,7 +31,8 @@ protocol.registerSchemesAsPrivileged([
   {scheme:'workbench-wallpaper',privileges:{secure:true,standard:true,supportFetchAPI:true,stream:true}}
 ]);
 
-let mainWindow;
+let mainWindow,library,production;
+const REFERENCE_CAPACITY=MAX_REFERENCES*4+1;
 let records = [];
 let settings = {baseUrl:'https://www.geeknow.top',apiKey:''};
 let profiles = {};
@@ -40,6 +41,30 @@ let activeChannelId = 'custom';
 let advancedBaseUrl = '';
 let settingsPersistQueue = Promise.resolve();
 const refs = new Map();
+// Only keep recently used, detached references in memory. A removed reference is never
+// implicitly attached to a different task. Generated references keep their original expiry.
+const recentRefs=new Map();
+function trimRecent(){
+  const ids=new Set(records.flatMap(r=>r.referenceIds||[]));
+  let size=0;
+  for(const [id,item] of [...recentRefs].reverse()){
+    if(!ids.has(id)||item.until<=Date.now()||size+item.ref.buffer.length>96*1024*1024){
+      recentRefs.delete(id);
+    }else size+=item.ref.buffer.length;
+  }
+}
+function detachRefs(ids){
+  for(const id of ids){
+    const ref=refs.get(id);
+    if(ref)recentRefs.set(id,{ref,until:Math.min(ref.expiresAt||Infinity,ref.addedAt+TTL)});
+    refs.delete(id);
+  }
+  trimRecent();
+}
+function getReference(id){
+  const item=recentRefs.get(id);
+  return refs.get(id)||(item&&item.until>Date.now()?item.ref:null);
+}
 const TTL = 2 * 60 * 60 * 1000;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
@@ -223,7 +248,8 @@ async function loadState() {
       await persistRecords();
     } else records=[];
   } catch { records=[]; }
-  if(recoverSubmittedMidjourney(records))await persistRecords();
+  const recovered=recoverSubmittedMidjourney(records);
+  if(require('./production.cjs').reconcileInterrupted(records)||recovered)await persistRecords();
   await pruneExpired();
 }
 
@@ -426,7 +452,7 @@ function endpointKeyInfo(baseUrl){
 }
 function storeReferences(inputs,{expiresAt=null}={}) {
   if (!Array.isArray(inputs) || !inputs.length) return [];
-  if (inputs.length + refs.size > MAX_REFERENCES) throw new Error(`参考图最多支持 ${MAX_REFERENCES} 张，请先移除多余图片`);
+  if (inputs.length>MAX_REFERENCES || inputs.length + refs.size > REFERENCE_CAPACITY) throw new Error('参考图缓存已满，请移除部分参考图');
   const prepared = inputs.map(input=>prepareReference(input.name,input.bytes));
   return prepared.map(({buffer,mime,name})=>{
     const id=crypto.randomUUID();
@@ -441,7 +467,7 @@ async function persistRecords() {
   await historyPersistQueue;
   emit('history:changed',listHistory());
 }
-function listHistory() { return records.map(({files:mediaFiles,...rest})=>({...rest,media:mediaFiles?.map((_,i)=>`workbench-media://item/${rest.id}/${i}`)||[]})); }
+function listHistory() { return records.map(({files:mediaFiles,downloadTicket,...rest})=>({...rest,media:mediaFiles?.map((_,i)=>`workbench-media://item/${rest.id}/${i}`)||[]})); }
 
 function availableMedia(id,index) {
   const record=records.find(x=>x.id===id && x.status==='complete' && Date.now()<x.expiresAt);
@@ -449,43 +475,49 @@ function availableMedia(id,index) {
   if(!name||path.basename(name)!==name)throw new Error('生成文件已过期或不存在，请重新生成');
   return {record,file:path.join(files().media,name)};
 }
-async function saveResult(id,index) {
-  requireLicense();
-  const {record,file}=availableMedia(id,index);
-  const ext=path.extname(file);
-  const chosen=await dialog.showSaveDialog(mainWindow,{title:'永久保存作品',defaultPath:`${record.modelId}-${new Date(record.createdAt).toISOString().slice(0,10)}${ext}`,filters:[{name:record.type==='video'?'视频':'图片',extensions:[ext.slice(1)]}]});
-  if(chosen.canceled)return false;
-  await fsp.copyFile(file,chosen.filePath);return true;
-}
+function saveResult(id,index){return library.saveResult(id,index);}
+
 function selectedRecords(ids) {
   if(!Array.isArray(ids)||!ids.length||ids.some(id=>typeof id!=='string'))throw new Error('请先选择任务');
   const selected=new Set(ids);
   return records.filter(record=>selected.has(record.id));
 }
 
-async function saveMany(ids) {
+async function saveMany(ids,unsavedOnly=false) {
   requireLicense();
   const selected=selectedRecords(ids);
   const items=selected.flatMap(record=>record.status==='complete' ?
-    (record.files||[]).map((_,index)=>({id:record.id,index})) : []);
+    (record.files||[]).map((_,index)=>({id:record.id,index}))
+      .filter(({index})=>!unsavedOnly||!record.savedIndices?.includes(index)) : []);
   if(!items.length)throw new Error('没有可保存的作品');
   const choice=await dialog.showOpenDialog(mainWindow,{
     title:'选择批量保存位置',properties:['openDirectory','createDirectory']
   });
   if(choice.canceled)return null;
   requireLicense();
-  const destination=choice.filePaths[0];
+  const destination=await fsp.realpath(choice.filePaths[0]);
+  const rel=path.relative(await fsp.realpath(files().media),destination);
+  if(!rel||(!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)))throw new Error('请不要选择画境的临时缓存目录');
   let saved=0;
+  const copied=[];
   const batchId=crypto.randomUUID().slice(0,8);
   for(const {id,index} of items){
     try{
       const {file}=availableMedia(id,index);
-      const name='画境-'+batchId+'-'+path.basename(file);
-      await fsp.copyFile(file,path.join(destination,name),fsp.constants.COPYFILE_EXCL);
+      const stamp=new Date().toLocaleDateString('sv-SE');
+      const name='画境-'+stamp+'-'+batchId+'-'+String(saved+1).padStart(3,'0')+path.extname(file);
+      const target=path.join(destination,name);
+      await fsp.copyFile(file,target,fsp.constants.COPYFILE_EXCL);
+      library.markSaved(id,index);
+      copied.push({id,index,file:target});
       saved++;
     }catch(error){
       if(error.code==='ENOSPC')break;
     }
+  }
+  if(saved){
+    await persistRecords();
+    await library.indexBatch(copied).catch(()=>emit('app:notice','文件已导出，加入作品库失败，请检查保存目录'));
   }
   return {saved,failed:items.length-saved};
 }
@@ -523,6 +555,7 @@ async function removeHistory(ids) {
   }
   const results=await Promise.allSettled(cleanup);
   if(results.some(result=>result.status==='rejected'))throw new Error('历史记录已删除，部分临时文件被占用，暂时无法清理');
+  trimRecent();production.pump();
   return {cleared:true,count:removed.length};
 }
 
@@ -539,13 +572,15 @@ async function copyImage(id,index) {
 }
 
 async function pruneExpired() {
+  trimRecent();
   let changed=false;
   const expiredReferences=[];
   for(const [id,reference] of refs)if(reference.expiresAt && Date.now()>=reference.expiresAt){refs.delete(id);expiredReferences.push(id);}
   if(expiredReferences.length)emit('reference:expired',expiredReferences);
   for (const r of records) {
+    if(r.retryUntil&&Date.now()>=r.retryUntil){delete r.downloadTicket;delete r.retryUntil;changed=true;}
     if (r.expiresAt && Date.now() >= r.expiresAt && r.status !== 'expired') {
-      for (const name of r.files||[]) await fsp.rm(path.join(files().media,name),{force:true}).catch(()=>{});
+      for (const name of r.files||[]) if(typeof name==='string'&&path.basename(name)===name)await fsp.rm(path.join(files().media,name),{force:true}).catch(()=>{});
       r.files=[]; r.status='expired'; changed=true;
     }
   }
@@ -570,6 +605,7 @@ async function resultBuffer(settingsSnapshot,item,type) {
   const response = await networkFetch(url,{headers:sameOrigin?{Authorization:`Bearer ${settingsSnapshot.apiKey}`}:{},signal:AbortSignal.timeout(type==='video'?240000:90000)});
   if(!response.ok)throw new Error(`下载生成结果失败（HTTP ${response.status}）`);
   const limit=type==='video'?MAX_VIDEO_BYTES:MAX_IMAGE_BYTES;
+  if(/text\/html|application\/(?:problem\+)?json/i.test(response.headers.get('content-type')||''))throw new Error('下载地址返回了网页或错误信息');
   const size=Number(response.headers.get('content-length')||0);
   if(size>limit)throw new Error('生成文件超过本地缓存大小限制');
   const chunks=[];let total=0;
@@ -580,9 +616,20 @@ async function completeRecord(record,items,settingsSnapshot) {
   const names=[];
   const active=()=>records.includes(record);
   try {
+    if(!Array.isArray(items)||!items.length)throw new Error('原任务未返回可下载的文件');
+    if(!record.downloadTicket&&items.every(item=>!item.b64&&typeof item.url==='string'&&item.url.length<16384)){
+      try{
+        record.downloadTicket=encrypted(JSON.stringify(items.map(({url,mime})=>({url,mime}))));
+        record.retryUntil=Date.now()+TTL;
+        await persistRecords();
+      }catch{delete record.downloadTicket;delete record.retryUntil;}
+    }
     for(let i=0;i<items.length;i++) {
       if(!active())throw new Error('任务已从历史中清除');
       const buffer=await resultBuffer(settingsSnapshot,items[i],record.type);
+      if(!buffer.length||buffer.length>(record.type==='video'?MAX_VIDEO_BYTES:MAX_IMAGE_BYTES)||
+          /^\s*(?:[<\[{]|error|forbidden|bad gateway)/i.test(buffer.subarray(0,100).toString('utf8')))
+        throw new Error('下载内容无效或超过本地大小限制，请检查原任务');
       if(!active())throw new Error('任务已从历史中清除');
       const name=`${record.id}-${i}${extension(items[i].mime,record.type,buffer)}`;
       await fsp.writeFile(path.join(files().media,name),buffer);
@@ -591,36 +638,175 @@ async function completeRecord(record,items,settingsSnapshot) {
     if(!active())throw new Error('任务已从历史中清除');
     record.files=names; record.status='complete'; record.progress=100;
     record.completedAt=Date.now(); record.expiresAt=record.completedAt+TTL;
+    delete record.error;delete record.lastPollError;delete record.pollWarning;
+    delete record.downloadTicket;delete record.retryUntil;
     await persistRecords();
   } catch (error) {
-    for(const name of names)await fsp.rm(path.join(files().media,name),{force:true}).catch(()=>{});
+    if(record.status!=='complete'){
+      for(const name of names)await fsp.rm(path.join(files().media,name),{force:true}).catch(()=>{});
+      if(active()){
+        record.status='failed';record.error='作品接收失败，未重复提交。'+error.message;
+        await persistRecords();
+      }
+    }
     throw error;
+  }
+  await library.autoSave(record).catch(()=>emit('app:notice','自动保存失败，请及时手动保存'));
+}
+
+function prepareJob(input){
+  requireLicense();
+  const type=input.type==='video'?'video':'image';
+  if(input.baseUrl&&input.baseUrl!==settings.baseUrl)throw new Error('当前渠道已变化，请重新确认');
+  const model=(type==='video'?activeVideoModels():activeImageModels()).find(x=>x.id===input.modelId);
+  if(type==='image'&&input.ruleRevision!==undefined&&input.ruleRevision!==modelRules.revision)
+    throw new Error('图片接口规则刚更新，请确认新的画幅和分辨率后重新提交');
+  if(!model||model.adapter==='unsupported'||(model.adapter!=='managed-image'&&activeProfile()?.supported===false))
+    throw new Error('当前渠道没有已适配的此类模型');
+  if(!settings.apiKey)throw new Error('请先设置当前渠道的 API Key');
+  const prompt=String(input.prompt||'').trim();
+  if(!prompt||prompt.length>8000)throw new Error('请填写 1 至 8000 字的提示词');
+  const ids=input.referenceIds||[];
+  if(!Array.isArray(ids)||ids.length>Math.min(MAX_REFERENCES,model.maxRefs||10))throw new Error('参考图超过模型上限');
+  const references=ids.map(getReference);
+  if(references.some(ref=>!ref||(ref.expiresAt&&ref.expiresAt<=Date.now())))throw new Error('部分参考图已过期或被移除，请重新添加');
+  if(references.length&&!model.refs)throw new Error('该模型不支持参考图');
+  if(model.requiredRefs&&!references.length)throw new Error('该模型需要至少一张参考图');
+  const seconds=type==='video'?Number(input.seconds):undefined;
+  if(type==='video'&&!model.seconds?.some(n=>Number(n)===seconds))throw new Error('请选择当前模型支持的时长');
+  if(input.presetId!=='auto'&&!model.ratios?.includes(input.presetId))throw new Error('当前模型不支持此画幅');
+  const sizing=resolveSize(model,input.presetId,prompt,input.referenceDimensions,type==='image'?input.resolutionId:undefined);
+  const snapshot={...settings};
+  const record={id:crypto.randomUUID(),type,modelId:model.id,modelName:model.label,baseUrl:snapshot.baseUrl,
+    prompt,presetId:input.presetId,resolution:sizing.resolution,actualRatio:sizing.ratio,actualSize:sizing.size,
+    seconds,referenceIds:ids,...(input.promptTemplate&&input.promptTemplate!==prompt?{promptTemplate:String(input.promptTemplate).slice(0,8000)}:{}),referenceDimensions:input.referenceDimensions,ruleRevision:modelRules.revision,
+    status:'submitting',progress:0,createdAt:Date.now(),files:[]};
+  return {record,model,sizing,references,snapshot};
+}
+
+async function submitJob({record,model,sizing,references,snapshot}){
+  try{
+    requireLicense();
+    if(profileSettings(snapshot.baseUrl).apiKey!==snapshot.apiKey)throw new Error('原渠道密钥已更改，未提交');
+    if(record.type==='image'&&modelRules.revision!==record.ruleRevision)throw new Error('接口规则已更改，请重新确认参数后提交');
+    if(references.some(ref=>ref.expiresAt&&ref.expiresAt<=Date.now()))throw new Error('参考图已过期，未提交');
+    const {type,prompt,seconds}=record;
+    const result=type==='image'?await generateImage(snapshot,{prompt},model,sizing,references):await generateVideo(snapshot,{prompt,seconds},model,sizing,references);
+    if(!records.includes(record))return {id:record.id,status:'cleared'};
+    if(result.kind==='complete')await completeRecord(record,result.items,snapshot);
+    else {
+      record.status='pending';record.taskId=result.taskId;record.taskAdapter=result.taskAdapter;
+      await persistRecords();setTimeout(pollTasks,1500);
+    }
+    return {id:record.id,status:record.status};
+  }catch(error){
+    if(!records.includes(record))return {id:record.id,status:'cleared'};
+    if(record.status==='submitting'){
+      record.status='failed';record.error=error.message;
+      if(!record.taskId&&/超时|网络|断开|无法连接|timeout|connection reset|fetch failed/i.test(error.message))record.error+='。未取得任务编号，请先核对渠道账单再决定是否重新生成';
+    }
+    await persistRecords();throw error;
   }
 }
 
-async function pollTasks() {
-  if(polling || !workspaceUnlocked || !licenseStatus().active)return;
+const querying=new Map();
+function checkExisting(record){
+  if(querying.has(record))return querying.get(record);
+  const run=(async()=>{
+    const origin=record.baseUrl||Object.keys(profiles).find(base=>providerFor(base)==='geeknow');
+    if(!origin)throw new Error('找不到原渠道，无法查询');
+    const original=profileSettings(origin);
+    if(!original.apiKey)throw new Error('请先补充原渠道的 API Key');
+    let result;
+    if(!record.taskId&&record.retryUntil>Date.now()&&record.downloadTicket){
+      const saved=decrypted(record.downloadTicket);
+      if(saved)result={status:'complete',items:JSON.parse(saved)};
+    }
+    if(!result){
+      if(!record.taskId||!record.taskAdapter)throw new Error('未取得有效任务编号或链接已过期，请到渠道核对，避免重复扣费');
+      result=await queryTask(original,record.taskAdapter,record.taskId,record.type);
+    }
+    if(!records.includes(record))return;
+    delete record.lastPollError;
+    delete record.error;
+    if(result.status==='complete'){
+      if(record.taskId){delete record.downloadTicket;delete record.retryUntil;}
+      await completeRecord(record,result.items,original);
+    }
+    else {
+      const changed=record.status!==result.status||record.progress!==result.progress||record.pollWarning;
+      record.status=result.status;record.progress=result.progress||0;
+      delete record.pollWarning;
+      if(result.status==='failed')record.error=result.error||'渠道报告任务失败';
+      if(changed)await persistRecords();
+    }
+    return record.status;
+  })().catch(async error=>{
+    if(records.includes(record)&&record.status!=='complete'){
+      const changed=record.lastPollError!==error.message;
+      record.lastPollError=error.message;record.pollWarning=true;
+      if(changed)await persistRecords();
+    }
+    throw error;
+  }).finally(()=>{querying.delete(record);production.stopOnFailure(record);production.pump();});
+  querying.set(record,run);return run;
+}
+
+async function pollTasks(){
+  if(polling||!workspaceUnlocked||!licenseStatus().active)return;
   polling=true;
-  try {
-    const pending=records.filter(r=>r.status==='pending' && r.taskId);
-    await Promise.allSettled(pending.map(async record=>{
-      try {
-        const oldGeeknow=Object.keys(profiles).find(base=>providerFor(base)==='geeknow');
-        const taskSettings=profileSettings(record.baseUrl||oldGeeknow||settings.baseUrl);
-        if(!taskSettings.apiKey){record.lastPollError='原端口的 API Key 已清除，无法继续查询任务';return;}
-        const result=await queryTask(taskSettings,record.taskAdapter,record.taskId,record.type);
-        if(!records.includes(record))return;
-        if(result.status==='complete') await completeRecord(record,result.items,taskSettings);
-        else if(result.status==='failed') {record.status='failed';record.error=result.error;await persistRecords();}
-        else if(record.progress!==result.progress) {record.progress=result.progress;await persistRecords();}
-      } catch(error) { if(records.includes(record)){record.lastPollError=error.message;await persistRecords();} }
-    }));
-  } finally {polling=false;}
+  try{await Promise.allSettled(records.filter(r=>r.status==='pending'&&r.taskId).map(checkExisting));}
+  finally{polling=false;}
+}
+
+function registerProduction(){
+  library=require('./library.cjs').createLibrary({ipcMain,dialog,shell,getWindow:()=>mainWindow,requireLicense,
+    availableMedia,files,getRecords:()=>records,persistRecords,emit,nativeImage,storeReferences});
+  require('./prompts.cjs').registerPrompts({ipcMain,requireLicense,getSettings:()=>({...settings}),files});
+  production=require('./production.cjs').createProductionQueue({getRecords:()=>records,persist:persistRecords,
+    prepare:prepareJob,submit:submitJob,notice:state=>emit('queue:changed',state)});
+  ipcMain.handle('production:batch',async(_,inputs,limit)=>{
+    requireLicense();await pruneExpired();return production.add(inputs,limit);
+  });
+  ipcMain.handle('production:control',(_,cmd,value)=>{requireLicense();return production.control(cmd,value);});
+  ipcMain.handle('production:retry',async(_,id)=>{
+    requireLicense();
+    const r=records.find(r=>r.id===id);
+    if(!r||!['pending','failed'].includes(r.status))throw new Error('任务状态已更新');
+    return checkExisting(r);
+  });
+  ipcMain.handle('reference:lookup',(_,ids,activate)=>{
+    requireLicense();
+    if(!Array.isArray(ids)||ids.length>MAX_REFERENCES)throw new Error('参考图无效');
+    const result=ids.map(id=>{
+      const ref=getReference(id);
+      if(!ref||ref.expiresAt&&ref.expiresAt<=Date.now())throw new Error('原参考图已失效或被移除，请补充后再生成');
+      return {id,name:ref.name,preview:'data:'+ref.mime+';base64,'+ref.buffer.toString('base64')};
+    });
+    if(activate){
+      const add=ids.filter(id=>!refs.has(id));
+      if(refs.size+add.length>REFERENCE_CAPACITY)throw new Error('请先清理部分参考图再引用');
+      for(const id of add){refs.set(id,getReference(id));recentRefs.delete(id);}
+    }
+    return result;
+  });
+  ipcMain.handle('generate',async(_,input)=>{
+    requireLicense();await pruneExpired();
+    const job=prepareJob(input);
+    records.unshift(job.record);await persistRecords();
+    return submitJob(job);
+  });
 }
 
 function createWindow() {
   mainWindow=new BrowserWindow({width:1440,height:900,minWidth:1050,minHeight:700,backgroundColor:'#f5f6f8',title:'画境工作台',icon:path.join(__dirname,'..','assets','logo.ico'),autoHideMenuBar:true,
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  mainWindow.on('close',event=>{
+    if(!production?.state().waiting)return;
+    const choice=dialog.showMessageBoxSync(mainWindow,{type:'question',title:'仍有请求正在排队',
+      message:'退出将取消所有尚未提交的请求，已提交的任务可能继续计费。',buttons:['留在工作台','退出并取消排队'],defaultId:0,cancelId:0});
+    if(choice!==1)event.preventDefault();
+  });
   mainWindow.loadFile(path.join(__dirname,'renderer','index.html'));
   mainWindow.webContents.setWindowOpenHandler(({url})=>{ if(url.startsWith('https://docs.geeknow.ai/'))shell.openExternal(url); return {action:'deny'}; });
   mainWindow.webContents.on('context-menu',(_,params)=>{
@@ -720,14 +906,14 @@ function registerIpc() {
     requireLicense();
     const picked=await dialog.showOpenDialog(mainWindow,{title:'选择参考图',properties:['openFile','multiSelections'],filters:[{name:'图片',extensions:['png','jpg','jpeg','webp']}]});
     if(picked.canceled)return [];
-    if(picked.filePaths.length+refs.size>MAX_REFERENCES)throw new Error(`参考图最多支持 ${MAX_REFERENCES} 张，请先移除多余图片`);
+    if(picked.filePaths.length>MAX_REFERENCES||picked.filePaths.length+refs.size>REFERENCE_CAPACITY)throw new Error('参考图缓存已满，请移除部分参考图');
     const inputs=await Promise.all(picked.filePaths.map(async file=>({name:path.basename(file),bytes:await fsp.readFile(file)})));
     return storeReferences(inputs);
   });
   ipcMain.handle('reference:add',async(_,inputs)=>{requireLicense();return storeReferences(inputs);});
   ipcMain.handle('reference:add-generated',async(_,id,index)=>{
     requireLicense();
-    if(refs.size>=MAX_REFERENCES)throw new Error(`参考图最多支持 ${MAX_REFERENCES} 张，请先移除多余图片`);
+    if(refs.size>=REFERENCE_CAPACITY)throw new Error('参考图缓存已满，请移除部分参考图');
     const name=generatedReferenceFile(records,id,index);
     const bytes=await fsp.readFile(path.join(files().media,name));
     const prepared=prepareGeneratedReference(name,bytes,nativeImage);
@@ -736,40 +922,12 @@ function registerIpc() {
     const expiresAt=records.find(record=>record.id===id).expiresAt;
     return storeReferences([{name:prepared.name,bytes:prepared.buffer}],{expiresAt});
   });
-  ipcMain.handle('reference:clear',async(_,ids)=>{requireLicense();for(const id of ids||[])refs.delete(id);});
-  ipcMain.handle('generate',async(_,input)=>{
-    requireLicense();
-    await pruneExpired();
-    const type=input.type==='video'?'video':'image';
-    const model=(type==='video'?activeVideoModels():activeImageModels()).find(x=>x.id===input.modelId);
-    if(type==='image'&&input.ruleRevision!==undefined&&input.ruleRevision!==modelRules.revision)
-      throw new Error('图片接口规则刚更新，请确认新的画幅和分辨率后重新提交');
-    if(!model||model.adapter==='unsupported'||(model.adapter!=='managed-image'&&activeProfile()?.supported===false))
-      throw new Error('当前渠道没有已适配的此类模型');
-    if(!settings.apiKey)throw new Error('请先设置当前渠道的 API Key');
-    const prompt=String(input.prompt||'').trim();if(!prompt)throw new Error('请填写提示词');
-    if(prompt.length>8000)throw new Error('提示词过长');
-    const references=(input.referenceIds||[]).map(id=>refs.get(id)).filter(Boolean);
-    if(references.length!==(input.referenceIds||[]).length)throw new Error('部分参考图已过期或被移除，请重新添加');
-    if(references.length>(model.maxRefs||10))throw new Error('当前模型最多支持 '+(model.maxRefs||10)+' 张参考图');
-    if(references.length && !model.refs)throw new Error('该模型不支持参考图');
-    if(model.requiredRefs && !references.length)throw new Error('该模型需要至少一张参考图');
-    const sizing=resolveSize(model,input.presetId,prompt,input.referenceDimensions,type==='image'?input.resolutionId:undefined);
-    const snapshot={...settings};
-    const record={id:crypto.randomUUID(),type,modelId:model.id,modelName:model.label,baseUrl:settings.baseUrl,prompt,presetId:input.presetId,resolution:sizing.resolution,actualRatio:sizing.ratio,actualSize:sizing.size,seconds:type==='video'?Number(input.seconds):undefined,status:'submitting',progress:0,createdAt:Date.now(),files:[]};
-    records.unshift(record);await persistRecords();
-    try {
-      const result=type==='image'?await generateImage(snapshot,{prompt},model,sizing,references):await generateVideo(snapshot,{prompt,seconds:input.seconds},model,sizing,references);
-      if(!records.includes(record))return {id:record.id,status:'cleared'};
-      if(result.kind==='complete')await completeRecord(record,result.items,snapshot);
-      else {record.status='pending';record.taskId=result.taskId;record.taskAdapter=result.taskAdapter;await persistRecords();setTimeout(pollTasks,1500);}
-      return {id:record.id,status:record.status};
-    } catch(error) {if(!records.includes(record))return {id:record.id,status:'cleared'};record.status='failed';record.error=error.message;await persistRecords();throw error;}
-  });
+  ipcMain.handle('reference:clear',async(_,ids)=>{requireLicense();detachRefs(ids||[]);});
+  registerProduction();
   ipcMain.handle('history:list',async()=>{requireLicense();await pruneExpired();return listHistory();});
   ipcMain.handle('history:clear',()=>removeHistory());
   ipcMain.handle('history:remove',(_,ids)=>removeHistory(ids));
-  ipcMain.handle('history:save-many',(_,ids)=>saveMany(ids));
+  ipcMain.handle('history:save-many',(_,ids,unsavedOnly)=>saveMany(ids,unsavedOnly));
   ipcMain.handle('history:copy-image',(_,id,index)=>copyImage(id,index));
   ipcMain.handle('history:save',async(_,id,index)=>{requireLicense();return saveResult(id,index);});
   ipcMain.handle('history:copy-prompt',(_,id)=>{
@@ -789,11 +947,12 @@ app.whenReady().then(async()=>{
   protocol.handle('workbench-media',async request=>{
     if(!workspaceUnlocked||!licenseStatus().active)return new Response('Not licensed',{status:403});
     const url=new URL(request.url);
+    if(url.hostname==='library')return library.serve(request,net);
     const [id,indexRaw]=url.pathname.split('/').filter(Boolean);
     if(url.hostname!=='item'||!/^[0-9a-f-]{36}$/.test(id||'')||!/^[0-9]+$/.test(indexRaw||''))return new Response('Not found',{status:404});
     const record=records.find(x=>x.id===id && x.status==='complete' && Date.now()<x.expiresAt);
     const name=record?.files?.[Number(indexRaw)];
-    if(!name)return new Response('Expired',{status:404});
+    if(!name||path.basename(name)!==name)return new Response('Expired',{status:404});
     return net.fetch(pathToFileURL(path.join(files().media,name)).toString());
   });
   protocol.handle('workbench-wallpaper',async request=>{

@@ -1,0 +1,68 @@
+.ref-tip {font-size:12px;color:var(--muted);margin-right:auto}
+.ref-tools {gap:4px}
+.ref-tools #clearReferences {padding:2px 4px}
+.form-attention,.smooth-select-option .form-attention {color:var(--danger)}
+#referenceList {scroll-behavior:smooth}
+#referenceList .reference-card {cursor:grab;background:var(--low)}
+#referenceList .reference-card.ref-target {outline:3px solid var(--accent);outline-offset:-3px}
+#referenceList .reference-card img {display:block;-webkit-user-drag:none}
+#referenceList .reference-card button {color:white;background:#12203dc7}
+#referenceList .reference-card button:hover {background:#455ac9;color:white}
+#referenceList button.ref-tag {
+  left:3px;bottom:3px;top:auto;right:auto;width:auto;height:18px;
+  padding:1px 5px;border-radius:7px;font-size:11px;line-height:1.15;
+}
+#referenceList button.ref-more {left:3px;right:auto;letter-spacing:1px;font-weight:700}
+#referenceList:has(>.reference-card:nth-child(3)) + #addReference {min-width:52px;flex:0 0 52px;padding:0}
+#referenceList:has(>.reference-card:nth-child(3)) + #addReference span {display:none}
+#ratioAdvice {
+  flex-wrap:wrap;gap:4px;padding:5px 10px;border-radius:10px;color:var(--warm);
+  background:var(--warm-bg);font-size:13px;
+}
+#ratioAdvice button {padding:3px 6px}
+.form-popup {
+  position:fixed;z-index:65;background:var(--surface);color:var(--ink);border:1px solid var(--border);
+  box-shadow:0 15px 36px #12172d30;border-radius:15px;padding:6px;overflow:auto;
+  overscroll-behavior:contain;animation:enter .2s var(--motion);font-size:14px;
+}
+.form-popup button,.model-filters button,.model-favorite {
+  display:flex;align-items:center;gap:10px;
+  border:none;border-radius:9px;background:transparent;color:var(--muted);padding:8px 10px;
+}
+.form-popup button {width:100%;color:var(--ink)}
+.form-popup button:enabled:hover,.form-popup button[aria-selected=true],
+.model-filters button[aria-pressed=true],.model-filters button:hover,.model-favorite:hover {
+  color:var(--accent);background:var(--accent-soft);
+}
+.form-popup button:focus-visible,.model-favorite:focus-visible,.model-filters button:focus-visible {outline-offset:-2px}
+.mention-popup {width:300px;max-height:310px}
+.mention-choice img {width:40px;height:40px;object-fit:cover;border-radius:8px}
+.mention-choice strong {white-space:nowrap}
+.mention-choice span {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reference-popup {min-width:164px}
+.model-tools {
+  position:sticky;top:-7px;z-index:1;display:flex;align-items:center;gap:6px;
+  background:var(--surface);padding:8px 5px;border-bottom:1px solid var(--border);
+}
+.model-search {
+  flex:1;min-width:0;height:34px;padding:6px 11px;color:var(--ink);
+  background:var(--low);border-radius:10px;border:1px solid var(--border);font-size:14px;
+}
+.model-filters,.form-model-row {display:flex;align-items:center;gap:3px}
+.model-filters button {padding:6px 9px;font-size:13px;white-space:nowrap}
+.model-favorite {padding:5px;font-size:21px;justify-content:center}
+.model-favorite[aria-pressed=true] {color:var(--accent)}
+.form-model-row .smooth-select-option {min-width:0;flex:1;scroll-margin-top:58px}
+.form-model-row small {display:block;margin-top:3px;font-size:12px;color:var(--muted);font-weight:400}
+.form-empty {padding:30px 12px;color:var(--muted);font-size:14px;text-align:center}
+#ratioGridMenu button {display:flex;align-items:center;gap:12px}
+#ratioGridMenu .studio-icon,#ratioGridMenu .ratio-sample {width:18px;height:18px;flex:none;color:var(--accent)}
+.ratio-sample {border:1.7px solid;border-radius:3px}
+@media(max-width:1150px) {
+  .ref-tip {font-size:11px}
+  .ref-tools #referenceHint {font-size:12px}
+}
+@media(max-height:710px) {
+  #referenceList .reference-card button {width:19px;height:19px}
+  #referenceList button.ref-tag {height:16px;width:auto}
+}

@@ -6,20 +6,31 @@ function numberForRatio(ratio) {
   return w / h;
 }
 
+// Explicit aspect ratios take priority over style terms such as "电影感".
+function promptRatio(prompt) {
+  const p = String(prompt || '').toLowerCase();
+  for (const match of p.matchAll(/(?<![\d:：])(\d{1,2})\s*[:：]\s*(\d{1,2})(?![\d:：])/g)) {
+    const ratio = match[1]+':'+match[2];
+    if (presets.some(preset=>preset.id===ratio)) return ratio;
+  }
+  if (/竖屏|竖版|纵向|手机壁纸|portrait|vertical/.test(p)) return '9:16';
+  if (/横屏|横版|宽屏|电影感|landscape|cinematic/.test(p)) return '16:9';
+  if (/方形|正方形|square/.test(p)) return '1:1';
+  return null;
+}
+
 function autoRatio(prompt, reference) {
   if (reference?.width && reference?.height) {
     const r = reference.width / reference.height;
+    const exact = presets.find(preset=>Math.abs(numberForRatio(preset.id)/r-1)<0.01);
+    if(exact)return exact.id;
     if (r > 1.55) return '16:9';
     if (r < 0.65) return '9:16';
     if (r > 1.16) return '4:3';
     if (r < 0.86) return '3:4';
     return '1:1';
   }
-  const p = String(prompt || '').toLowerCase();
-  if (/竖屏|纵向|手机壁纸|portrait|vertical|9\s*:\s*16/.test(p)) return '9:16';
-  if (/横屏|横版|宽屏|电影感|landscape|cinematic|16\s*:\s*9/.test(p)) return '16:9';
-  if (/方形|正方形|square|1\s*:\s*1/.test(p)) return '1:1';
-  return '1:1';
+  return promptRatio(prompt)||'1:1';
 }
 
 function closestRatio(wanted, available) {
@@ -89,8 +100,8 @@ function resolveSize(model, presetId, prompt, reference, resolutionId) {
   } else if (model.adapter === 'video') {
     size = actualRatio === '9:16' ? '720x1280' : actualRatio === '1:1' ? '1024x1024' : '1280x720';
   }
-  return { requested: picked.dimensions, desiredRatio: desired, ratio: actualRatio, resolution, size,
+  return { requested: picked.dimensions, desiredRatio: desired, ratio: actualRatio, resolution, size, promptRatio:promptRatio(prompt),
     adjusted: desired !== actualRatio || (picked.id !== 'auto' && size && picked.dimensions !== size) };
 }
 
-module.exports = { autoRatio, closestRatio, resolveSize };
+module.exports = { autoRatio, promptRatio, closestRatio, resolveSize };

@@ -1,0 +1,55 @@
+.pf-dialog.modal {
+  width:min(700px,94vw);max-height:94dvh;overflow:auto;padding:22px 24px;
+  border:1px solid var(--border);background:var(--surface);color:var(--ink);
+  box-shadow:0 22px 84px #0b143133;border-radius:20px;animation:enter .24s var(--motion);
+}
+.pf-dialog.modal[data-page=optimize] {width:min(890px,94vw)}
+.pf-dialog .pf-panel {display:grid;grid-template-columns:minmax(0,1fr);gap:15px;margin-top:16px}
+.pf-dialog .pf-row,.pf-dialog .pf-choice {display:flex;align-items:center;gap:10px;min-width:0}
+.pf-dialog .pf-end {justify-content:flex-end}
+.pf-dialog .pf-field {display:grid;gap:8px;flex:1;min-width:0}
+.pf-dialog .pf-field>span {font-size:14px;font-weight:600}
+.pf-dialog .pf-choice {font-size:14px;color:var(--ink);cursor:pointer}
+.pf-dialog .pf-field :is(input,textarea),.pf-dialog.modal .pf-row :is(input,select,textarea),.pf-dialog textarea {
+  font-size:14px;line-height:1.65;background:var(--low);color:var(--ink);border:1px solid var(--border);
+  border-radius:11px;height:40px;min-width:0;padding:7px 12px;transition:border-color .2s,box-shadow .2s;
+}
+.pf-dialog.modal .pf-row select {max-width:32%}
+.pf-dialog.modal .pf-choice input {width:16px;height:16px;accent-color:#6276eb;flex:none;cursor:pointer}
+.pf-dialog.modal .pf-field textarea,.pf-dialog.modal .pf-row .pf-field textarea {
+  width:100%;padding:12px;resize:vertical;height:clamp(156px,31dvh,320px);min-height:125px;line-height:1.8;
+}
+.pf-dialog.modal .pf-field textarea:read-only {color:var(--muted)}
+.pf-dialog.modal .pf-row :is(input,select,textarea):focus,.pf-dialog.modal .pf-field :is(input,textarea):focus {
+  border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)
+}
+.pf-dialog .pf-panel button {
+  display:inline-flex;align-items:center;justify-content:center;min-height:37px;padding:7px 13px;
+  border-radius:11px;border:1px solid transparent;background:var(--low);color:var(--ink);
+  font-size:14px;font-weight:500;white-space:nowrap;
+}
+.pf-dialog .pf-panel button:enabled:hover {transform:translateY(-1px);color:var(--accent);border-color:var(--accent)}
+.pf-dialog .pf-panel button.pf-accent,.pf-dialog .pf-modes button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent);font-weight:600}
+.pf-dialog .pf-modes button[aria-pressed=true] {border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+.pf-dialog .pf-panel button.pf-primary {background:linear-gradient(115deg,#6476eb,#4b59d5);color:white;font-weight:600}
+.pf-dialog .pf-panel button.pf-primary:enabled:hover {color:white;box-shadow:0 5px 14px #5369e739}
+.pf-dialog .pf-panel button.pf-remove {color:var(--danger)}
+.pf-dialog .pf-cards {display:grid;gap:12px;overflow:auto;max-height:58dvh;overscroll-behavior:contain;padding:1px 6px 2px 1px}
+.pf-dialog .pf-card {min-width:0;display:grid;gap:10px;padding:15px;border:1px solid var(--border);border-radius:14px}
+.pf-dialog .pf-card strong {overflow-wrap:anywhere;min-width:0;font-size:15px}
+.pf-dialog .pf-card .pf-tag {color:var(--accent);background:var(--accent-soft);font-size:13px;border-radius:8px;padding:4px 9px;overflow-wrap:anywhere;max-width:40%}
+.pf-dialog .pf-copy {max-height:8em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.pf-dialog .pf-spacer {margin-left:auto}
+.pf-dialog .pf-empty {text-align:center;padding:50px 0;color:var(--muted)}
+.pf-dialog .pf-modes {flex-wrap:wrap;gap:7px}
+.pf-dialog .pf-setup {align-items:end}
+.pf-dialog .pf-setup button {min-height:40px}
+.pf-dialog .pf-status,.pf-dialog .pf-note {font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.pf-dialog .pf-status:not(:empty) {margin-top:12px;color:var(--accent)}
+.pf-dialog .pf-status.pf-error:not(:empty) {color:var(--danger)}
+.pf-dialog .pf-warn {border-radius:11px;padding:10px 13px;background:var(--warm-bg);color:var(--warm)}
+@media (max-height:720px) {
+  .pf-dialog.modal {padding:16px 20px}
+  .pf-dialog .pf-panel {margin-top:12px;gap:11px}
+  .pf-dialog.modal .pf-field textarea,.pf-dialog.modal .pf-row .pf-field textarea {height:26dvh}
+}

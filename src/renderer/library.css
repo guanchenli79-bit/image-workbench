@@ -1,0 +1,96 @@
+.lib-dialog {
+  color:var(--ink); background:color-mix(in srgb,var(--surface) 97%,transparent);
+  border:1px solid var(--border); border-radius:22px; padding:0; font-size:14px;
+  box-shadow:0 28px 100px #14213b38; animation:enter .25s var(--motion);
+}
+.lib-dialog::backdrop {background:#10223c55;backdrop-filter:blur(9px)}
+.lib-dialog :is(header,.lib-tools,.lib-row,.lib-tabs,footer,.lib-auto) {display:flex;align-items:center;gap:10px}
+.lib-dialog :is(header,.lib-tools,footer) {padding:15px 22px;border-bottom:1px solid var(--border)}
+.lib-dialog h2 {font-size:20px;letter-spacing:.4px}
+.lib-dialog :is(button,select,input:not([type=checkbox])) {
+  border-radius:11px; min-width:0; padding:9px 13px; color:var(--ink);
+  background:var(--surface); border:1px solid var(--border); line-height:1.4;
+}
+.lib-dialog button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  background:var(--low);border-color:transparent;white-space:nowrap;flex:none;
+}
+.lib-dialog button:hover:enabled,.lib-dialog .lib-tabs button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent)}
+.lib-dialog button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.lib-dialog button.lib-primary {background:linear-gradient(110deg,#6175eb,#4b58d3);color:#fff;font-weight:600}
+.lib-dialog button.lib-primary:hover:enabled {background:#4859d2;color:#fff;box-shadow:0 5px 14px #4c62d142}
+.lib-dialog button.lib-close {width:35px;height:35px;padding:0;border-radius:50%}
+.lib-dialog :is(input,select):focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.lib-dialog .lib-row {justify-content:space-between}
+.lib-dialog .lib-spacer,.lib-dialog .lib-row input {flex:1}
+.lib-dialog .lib-message {white-space:normal;color:var(--accent);overflow-wrap:anywhere;max-height:56px;overflow:auto}
+.lib-dialog .lib-message:empty {display:none}
+#worksLibrary {width:min(1320px,95vw);height:min(900px,92vh);overflow:hidden}
+#worksLibrary[open] {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+#worksLibrary :is(#libCount,#libDate,footer,.lib-card-caption small,.lib-missing) {color:var(--muted);font-size:13px}
+#worksLibrary #libCount {padding:4px 9px;background:var(--low);border-radius:20px}
+#worksLibrary .lib-tabs {gap:3px;background:var(--low);padding:3px;border-radius:13px}
+#worksLibrary .lib-tabs button {padding:6px 14px}
+#worksLibrary .lib-tabs button[aria-pressed=true] {background:var(--surface);box-shadow:0 2px 5px #16274910;font-weight:600}
+#libQuery {flex:1}
+#libFilter {max-width:25%;min-width:140px}
+#libBody {display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,29vw,390px);min-height:0}
+#libBody.lib-empty {grid-template-columns:1fr}
+.lib-results,#libInspector {min-height:0;overflow:auto;overscroll-behavior:contain;padding:17px}
+#libGrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:14px}
+#libEmpty {color:var(--muted);line-height:1.7;text-align:center;max-width:480px;margin:10vh auto}
+#libGrid .lib-tile {
+  padding:5px;display:flex;flex-direction:column;gap:4px;align-items:stretch;
+  border:1px solid var(--border);background:var(--surface);border-radius:15px;overflow:hidden;
+}
+#libGrid .lib-tile:hover {transform:translateY(-2px);box-shadow:0 6px 16px #12254612}
+#libGrid .lib-tile[aria-pressed=true] {box-shadow:0 0 0 2px var(--accent);border-color:transparent}
+#libGrid .lib-thumb,#libPreview,#libFull {
+  position:relative; overflow:hidden; background:var(--low); border-radius:11px;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+}
+#libGrid .lib-thumb {aspect-ratio:1.26;color:var(--muted)}
+#libGrid .lib-thumb .studio-icon {width:24px;height:24px}
+#libGrid .lib-thumb img,#libPreview :is(img,video),#libFull :is(img,video) {width:100%;height:100%;object-fit:contain;display:block}
+#libGrid .lib-thumb img {object-fit:cover}
+#libGrid .lib-star {
+  position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;
+  background:#192342ad;color:#ffe095;display:grid;place-items:center;
+}
+#libGrid .lib-card-caption {text-align:left;font-weight:600;padding:4px 6px 5px}
+#libGrid .lib-card-caption,#libGrid .lib-card-caption small {overflow:hidden;text-overflow:ellipsis;display:block}
+#libGrid .lib-card-caption small {font-weight:400;margin-top:2px}
+#libInspector {display:flex;flex-direction:column;gap:10px;border-left:1px solid var(--border)}
+#libInspector>* {flex:none}
+#libPreview {flex:1 0 125px;min-height:125px}
+#libPreview :is(video,img) {position:absolute;inset:0}
+#libPreview img {cursor:zoom-in}
+#libModel {font-weight:600;overflow-wrap:anywhere}
+#libInspector button {font-size:13px;padding:7px 10px}
+#libLike[aria-pressed=true] {background:var(--warm-bg);color:var(--warm)}
+#libWords {
+  max-height:104px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;
+  color:var(--muted);font-size:14px;line-height:1.6;user-select:text;
+}
+#libInspector :is(#libQuote,#libReference) {flex:1;padding:10px}
+#libInspector :is(#libLocate,#libRemove) {background:transparent;color:var(--muted)}
+#libInspector #libRemove:hover {color:var(--danger)}
+#worksLibrary footer {border:0;border-top:1px solid var(--border);min-height:42px;padding-block:10px;justify-content:flex-end}
+#worksLibrary footer .lib-message {margin-right:auto}
+#libSettingsDialog {width:min(500px,90vw)}
+.lib-options {display:grid;gap:14px;padding:20px 23px;grid-template-columns:minmax(0,1fr)}
+.lib-options :is(p,#libFolder) {font-size:13px;color:var(--muted);line-height:1.65;overflow-wrap:anywhere}
+.lib-options p {margin-top:-7px}
+.lib-options label {font-weight:600}
+.lib-options #libFolder {max-height:72px;overflow:auto;user-select:text}
+.lib-options input[type=checkbox] {accent-color:var(--accent);width:17px;height:17px;margin:0}
+.lib-options .lib-auto {cursor:pointer}
+#libViewer {width:94vw;height:92vh;background:#111624;border:0}
+#libFull {height:100%;background:transparent}
+#libViewer .lib-close {position:absolute;top:15px;right:15px}
+@media(max-height:750px){
+  #worksLibrary :is(header,.lib-tools) {padding-block:10px}
+  #libInspector {padding:12px;gap:7px}
+  #libWords {max-height:65px}
+  #libPreview {flex-basis:106px;min-height:106px}
+}

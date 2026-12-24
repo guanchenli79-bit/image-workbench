@@ -1,0 +1,29 @@
+.price-dialog.modal {
+  width:min(720px,94vw);color:var(--ink);border:1px solid var(--border);border-radius:20px;
+  box-shadow:0 22px 84px #0b143133;padding:22px 24px;max-height:94dvh;animation:enter .24s var(--motion);
+}
+.price-dialog .price-note {font-size:13px;color:var(--warm);line-height:1.7;margin-top:13px;padding:10px 14px;background:var(--warm-bg);border-radius:12px}
+.price-dialog .price-bar {display:flex;align-items:center;gap:10px;margin-top:15px}
+.price-dialog .price-bar button {
+  border-radius:11px;border:1px solid var(--border);background:var(--low);min-height:38px;
+  padding:7px 13px;color:var(--ink);font-size:14px;white-space:nowrap;
+}
+.price-dialog .price-bar button:enabled:hover {border-color:var(--accent);transform:translateY(-1px)}
+.price-dialog .price-bar button.price-save {color:white;background:linear-gradient(115deg,#6476eb,#4b59d5);font-weight:600;border-color:transparent}
+.price-dialog .price-list {margin-top:14px;max-height:48dvh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:14px}
+.price-dialog .price-entry {display:grid;gap:10px;grid-template-columns:minmax(0,1fr) 78px 122px 55px;align-items:center;padding:10px 13px;transition:background .2s}
+.price-dialog .price-entry+.price-entry {border-top:1px solid var(--border)}
+.price-dialog .price-entry:focus-within {background:var(--accent-soft)}
+.price-dialog .price-model {display:grid;gap:3px;overflow-wrap:anywhere}
+.price-dialog .price-model strong {font-size:14px;font-weight:600}
+.price-dialog .price-model small,.price-dialog .price-resolution,.price-dialog .price-currency,.price-dialog .price-info {color:var(--muted);font-size:13px}
+.price-dialog.modal .price-entry input,.price-dialog.modal input.price-query {
+  background:var(--low);color:var(--ink);border:1px solid var(--border);height:38px;border-radius:10px;
+  font-size:14px;min-width:0;transition:background .2s,border-color .2s;
+}
+.price-dialog.modal .price-entry input {text-align:right;font-variant-numeric:tabular-nums}
+.price-dialog.modal .price-entry input:focus,.price-dialog.modal input.price-query:focus {border-color:var(--accent);background:var(--surface)}
+.price-dialog.modal .price-entry input[aria-invalid=true] {border-color:var(--danger)}
+.price-dialog .price-info {margin-right:auto;line-height:1.5}
+.price-dialog .price-error {color:var(--danger)}
+.price-dialog .price-empty {padding:45px 0;color:var(--muted);text-align:center}
