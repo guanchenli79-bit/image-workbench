@@ -58,6 +58,18 @@
 #ratioGridMenu button {display:flex;align-items:center;gap:12px}
 #ratioGridMenu .studio-icon,#ratioGridMenu .ratio-sample {width:18px;height:18px;flex:none;color:var(--accent)}
 .ratio-sample {border:1.7px solid;border-radius:3px}
+.params:has(#qualitySection:not([hidden])) {
+  grid-template-columns:minmax(0,1.26fr) minmax(0,1fr) minmax(0,.82fr);gap:10px;
+}
+.params:has(#qualitySection:not([hidden])) .smooth-select-trigger {
+  gap:5px;padding-inline-end:10px;
+}
+.params:has(#qualitySection:not([hidden])) :is(#resolutionSection,#qualitySection) .smooth-select-trigger {
+  padding-inline-start:11px;
+}
+#qualitySelectMenu .smooth-select-option {display:flex;align-items:center;gap:8px}
+#qualitySelectMenu .smooth-select-option[aria-selected=true]::after {content:'✓';margin-left:auto}
+#resolvedSize.large-output {color:var(--warm);font-weight:500}
 @media(max-width:1150px) {
   .ref-tip {font-size:11px}
   .ref-tools #referenceHint {font-size:12px}

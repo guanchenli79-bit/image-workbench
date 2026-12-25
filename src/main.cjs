@@ -7,6 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { imageModels, videoModels, presets } = require('./catalog.cjs');
 const {providerFor,grsaiSpec,syncImageModels} = require('./providers.cjs');
 const {CHANNELS,channelFor,imageApiBases,requestBase} = require('./channels.cjs');
+const {officialCatalog,officialQuality}=require('./openai-models.cjs');
 const { resolveSize } = require('./sizing.cjs');
 const { modelGoSeedreamSpec } = require('./seedream.cjs');
 const {emptyManifest,validateManifest,modelsPathFor,mergeRules}=require('./model-rules.cjs');
@@ -158,6 +159,13 @@ function fallbackGrsaiModels() {
 function activeProfile() { return profiles[settings.baseUrl]; }
 function activeImageModels() {
   const profile=activeProfile();
+  if(providerFor(settings.baseUrl)==='openai'){
+    // Migrate cached IDs instead of relying on a generic adapter saved by older builds.
+    if(!profile?.apiKey)return [];
+    const ids=profile.catalogModelIds?.length?profile.catalogModelIds:
+      [...(profile.models||[]).map(model=>model.id),...(profile.unsupportedModels||[])];
+    return officialCatalog(ids);
+  }
   let models=[];
   if(profile?.syncedAt||profile?.models?.length){
     const apiBase=profile.imageApiBase||imageApiBases(settings.baseUrl)[0];
@@ -177,6 +185,13 @@ function profileSettings(baseUrl) {
 function modelSnapshot(extra={}) {
   return {settings:publicSettings(),imageModels:activeImageModels(),videoModels:activeVideoModels(),...extra};
 }
+function applyCatalog(profile,result) {
+  Object.assign(profile,{
+    catalogModelIds:result.catalogModelIds||[],models:result.models,supported:result.models.length>0,
+    syncedAt:Date.now(),source:result.source,imageApiBase:result.imageApiBase,
+    unsupportedCount:result.unsupportedCount,unsupportedModels:result.unsupportedModels||[]
+  });
+}
 async function syncActiveModels() {
   const baseUrl=settings.baseUrl;
   const profile=profiles[baseUrl];
@@ -184,15 +199,8 @@ async function syncActiveModels() {
   const modelsPath=modelsPathFor(modelRules.config,baseUrl);
   const result=await syncImageModels({...profileSettings(baseUrl),modelsPath});
   if(profiles[baseUrl]!==profile||modelsPathFor(modelRules.config,baseUrl)!==modelsPath)return modelSnapshot();
-  profile.catalogModelIds=result.catalogModelIds||[];
-  profile.models=result.models;
-  profile.supported=result.models.length>0;
-  profile.syncedAt=Date.now();
-  profile.source=result.source;
-  profile.imageApiBase=result.imageApiBase;
+  applyCatalog(profile,result);
   if(settings.baseUrl===baseUrl)settings=profileSettings(baseUrl);
-  profile.unsupportedCount=result.unsupportedCount;
-  profile.unsupportedModels=result.unsupportedModels||[];
   await persistSettings();
   if(settings.baseUrl===baseUrl && workspaceUnlocked)emit('models:changed',modelSnapshot());
   return modelSnapshot();
@@ -228,7 +236,7 @@ async function loadState() {
     } else profiles[activeBase]={apiKey:decrypted(stored.apiKey),models:[],supported:providerFor(activeBase)!=='openai-compatible'};
     if(!profiles[activeBase])profiles[activeBase]={apiKey:'',models:[],supported:providerFor(activeBase)!=='openai-compatible'};
     selectedModels=stored.selectedModels&&typeof stored.selectedModels==='object'?stored.selectedModels:{};
-    activeChannelId=stored.activeChannelId==='custom'?'custom':channelFor(activeBase)?.id||'custom';
+    activeChannelId=providerFor(activeBase)==='openai'?'three':stored.activeChannelId==='custom'?'custom':channelFor(activeBase)?.id||'custom';
     if(stored.advancedBaseUrl){
       try{advancedBaseUrl=normalizeBase(stored.advancedBaseUrl);}catch{}
     }else if(activeChannelId==='custom')advancedBaseUrl=activeBase;
@@ -441,8 +449,8 @@ function publicSettings() {
   return {baseUrl:settings.baseUrl,channelId:activeChannelId,channelLabel:channel?.label||'自定义接口',
     customBaseUrl:advancedBaseUrl||settings.baseUrl,
     hasKey:!!settings.apiKey,keyTail:settings.apiKey?settings.apiKey.slice(-4):'',
-    syncedAt:profile?.syncedAt||0,supported:profile?.supported!==false||managed.length>0,
-    unsupportedCount:profile?.unsupportedModels?.length?unsupportedModels.length:profile?.unsupportedCount||0,unsupportedModels,
+    syncedAt:profile?.syncedAt||0,supported:providerFor(settings.baseUrl)==='openai'?available.length>0:profile?.supported!==false||managed.length>0,
+    unsupportedCount:providerFor(settings.baseUrl)==='openai'?unsupportedModels.length:profile?.unsupportedModels?.length?unsupportedModels.length:profile?.unsupportedCount||0,unsupportedModels,
     ruleRevision:modelRules.revision,managedModelCount:managed.length,
     channels:CHANNELS.map(({id,label})=>({id,label})),selectedModels:selectedModels[settings.baseUrl]||{}};
 }
@@ -661,7 +669,7 @@ function prepareJob(input){
   const model=(type==='video'?activeVideoModels():activeImageModels()).find(x=>x.id===input.modelId);
   if(type==='image'&&input.ruleRevision!==undefined&&input.ruleRevision!==modelRules.revision)
     throw new Error('图片接口规则刚更新，请确认新的画幅和分辨率后重新提交');
-  if(!model||model.adapter==='unsupported'||(model.adapter!=='managed-image'&&activeProfile()?.supported===false))
+  if(!model||model.adapter==='unsupported'||(!['managed-image','openai-official'].includes(model.adapter)&&activeProfile()?.supported===false))
     throw new Error('当前渠道没有已适配的此类模型');
   if(!settings.apiKey)throw new Error('请先设置当前渠道的 API Key');
   const prompt=String(input.prompt||'').trim();
@@ -675,11 +683,12 @@ function prepareJob(input){
   const seconds=type==='video'?Number(input.seconds):undefined;
   if(type==='video'&&!model.seconds?.some(n=>Number(n)===seconds))throw new Error('请选择当前模型支持的时长');
   if(input.presetId!=='auto'&&!model.ratios?.includes(input.presetId))throw new Error('当前模型不支持此画幅');
+  const quality=officialQuality(model,input.quality);
   const sizing=resolveSize(model,input.presetId,prompt,input.referenceDimensions,type==='image'?input.resolutionId:undefined);
   const snapshot={...settings};
   const record={id:crypto.randomUUID(),type,modelId:model.id,modelName:model.label,baseUrl:snapshot.baseUrl,
     prompt,presetId:input.presetId,resolution:sizing.resolution,actualRatio:sizing.ratio,actualSize:sizing.size,
-    seconds,referenceIds:ids,...(input.promptTemplate&&input.promptTemplate!==prompt?{promptTemplate:String(input.promptTemplate).slice(0,8000)}:{}),referenceDimensions:input.referenceDimensions,ruleRevision:modelRules.revision,
+    seconds,quality,referenceIds:ids,...(input.promptTemplate&&input.promptTemplate!==prompt?{promptTemplate:String(input.promptTemplate).slice(0,8000)}:{}),referenceDimensions:input.referenceDimensions,ruleRevision:modelRules.revision,
     status:'submitting',progress:0,createdAt:Date.now(),files:[]};
   return {record,model,sizing,references,snapshot};
 }
@@ -691,7 +700,7 @@ async function submitJob({record,model,sizing,references,snapshot}){
     if(record.type==='image'&&modelRules.revision!==record.ruleRevision)throw new Error('接口规则已更改，请重新确认参数后提交');
     if(references.some(ref=>ref.expiresAt&&ref.expiresAt<=Date.now()))throw new Error('参考图已过期，未提交');
     const {type,prompt,seconds}=record;
-    const result=type==='image'?await generateImage(snapshot,{prompt},model,sizing,references):await generateVideo(snapshot,{prompt,seconds},model,sizing,references);
+    const result=type==='image'?await generateImage(snapshot,{prompt,quality:record.quality},model,sizing,references):await generateVideo(snapshot,{prompt,seconds},model,sizing,references);
     if(!records.includes(record))return {id:record.id,status:'cleared'};
     if(result.kind==='complete')await completeRecord(record,result.items,snapshot);
     else {
@@ -878,16 +887,24 @@ function registerIpc() {
     }
     if(input.clearKey)Object.assign(profile,{models:[],syncedAt:0,source:'',supported:false,unsupportedCount:0,unsupportedModels:[],imageApiBase:undefined,catalogModelIds:undefined});
     if(input.channelId&&!profile.apiKey&&!input.clearKey)throw new Error('请先输入这个渠道的 API Key');
+    // Validate a changed official key before replacing a working key or its catalog.
+    const verifyNew=providerFor(baseUrl)==='openai'&&profile.apiKey&&profile.apiKey!==previous?.apiKey;
+    if(verifyNew){
+      const result=await syncImageModels({baseUrl,apiKey:profile.apiKey});
+      if(profiles[baseUrl]!==previous)throw new Error('渠道配置已变化，请重新打开接口设置');
+      if(!result.models.length&&previous?.apiKey)throw new Error('新项目没有已适配的图像模型，已保留原 Key');
+      applyCatalog(profile,result);
+    }
     profiles[baseUrl]=profile;
     if(input.clearKey&&settings.baseUrl!==baseUrl){
       await persistSettings();
       return modelSnapshot();
     }
-    activeChannelId=input.channelId||channelFor(baseUrl)?.id||'custom';
+    activeChannelId=providerFor(baseUrl)==='openai'?'three':input.channelId||channelFor(baseUrl)?.id||'custom';
     if(activeChannelId==='custom')advancedBaseUrl=baseUrl;
     settings=profileSettings(baseUrl);
     await persistSettings();
-    if(!profile.apiKey || settings.baseUrl!==baseUrl)return modelSnapshot();
+    if(verifyNew || !profile.apiKey || settings.baseUrl!==baseUrl)return modelSnapshot();
     try{return await syncActiveModels();}
     catch(error){return modelSnapshot({syncError:error.message});}
   });
@@ -897,7 +914,7 @@ function registerIpc() {
     const candidate={baseUrl,apiKey:String(input.apiKey||'').trim()||profiles[baseUrl]?.apiKey||''};
     if(!candidate.apiKey)throw new Error('请先输入 API Key');
     const result=await syncImageModels({...candidate,modelsPath:modelsPathFor(modelRules.config,baseUrl)});
-    const models=mergeRules(result.models,result.catalogModelIds||[],modelRules.config,baseUrl,true);
+    const models=result.provider==='openai'?result.models:mergeRules(result.models,result.catalogModelIds||[],modelRules.config,baseUrl,true);
     return {ok:true,modelCount:models.length,authVerified:result.authVerified??result.provider!=='grsai'};
   });
   ipcMain.handle('models:sync',async()=>{requireLicense();await refreshModelRules(true);return syncActiveModels();});

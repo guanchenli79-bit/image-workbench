@@ -131,7 +131,7 @@
     }
     byId('libLike').textContent=item.favorite?'★ 已收藏':'☆ 收藏';
     byId('libLike').setAttribute('aria-pressed',String(!!item.favorite));
-    byId('libModel').textContent=[record.modelName||record.modelId,record.actualRatio,record.resolution,record.seconds?record.seconds+' s':''].filter(Boolean).join(' · ');
+    byId('libModel').textContent=[record.modelName||record.modelId,record.actualRatio,record.resolution!=='default'&&record.resolution,record.quality&&qualityLabel(record.quality)+'画质',record.seconds?record.seconds+' s':''].filter(Boolean).join(' · ');
     byId('libDate').textContent=new Date(item.savedAt).toLocaleString('zh-CN',{hour12:false});
     byId('libWords').textContent=record.prompt||'无提示词';
     byId('libClass').value=item.project||'';

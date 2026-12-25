@@ -3,13 +3,14 @@
 // Local import only. No renderer/network access or Excel formula evaluation.
 (function install(root){
   const MB=1024*1024,MAX_FILE=5*MB,MAX_PART=4*MB,MAX_TOTAL=16*MB;
-  const fields=['prompt','modelId','presetId','resolutionId','count'];
+  const fields=['prompt','modelId','presetId','resolutionId','count','quality'];
   const aliases=[
     ['提示词','提示语','正向提示词','画面描述','内容','描述','prompt','prompts'],
     ['模型','模型名','模型名称','模型id','model','modelid'],
     ['比例','画幅','画幅比例','宽高比','ratio','preset','presetid','aspectratio'],
     ['分辨率','清晰度','resolution','resolutionid','质量'],
-    ['数量','张数','生成数量','出图数量','生成张数','次数','count','quantity','n']
+    ['数量','张数','生成数量','出图数量','生成张数','次数','count','quantity','n'],
+    ['画质','画质等级','quality']
   ];
   const normalize=v=>String(v??'').normalize('NFKC').trim();
   function key(text){
@@ -26,9 +27,9 @@
     if(named){
       const labels=rows.shift().values;
       const known=header.filter(Boolean);
-      if(known.length!==new Set(known).size)error('表头列名重复，请检查提示词、模型、比例、分辨率、数量');
+      if(known.length!==new Set(known).size)error('表头列名重复，请检查提示词、模型、比例、分辨率、数量、画质');
       const unknown=labels.find((name,i)=>String(name??'').trim()&&!header[i]);
-      if(unknown)error('无法识别表头「'+String(unknown).slice(0,32)+'」，请使用提示词、模型、比例、分辨率、数量');
+      if(unknown)error('无法识别表头「'+String(unknown).slice(0,32)+'」，请使用提示词、模型、比例、分辨率、数量、画质');
     }else if(!plain&&header.filter(Boolean).length>1)error('缺少「提示词」表头，请检查列名');
     if(!rows.length)error('只有表头，请再填写至少一条提示词');
     const result=[];
@@ -51,6 +52,11 @@
           if(!/^[0-9]+(?:\.0+)?$/.test(rawCount)||!Number.isSafeInteger(Number(rawCount))||Number(rawCount)<1)
             fail('数量必须为正整数');
           item.count=Number(rawCount);
+        }else if(field==='quality'){
+          const value=normalize(text).toLowerCase();
+          const names=new Map([['自动','auto'],['低','low'],['中','medium'],['高','high'],['超高','xhigh'],['最高','max']]);
+          item.quality=names.get(value)||value;
+          if(![...names.values()].includes(item.quality))fail('画质应为自动、低、中、高、超高或最高');
         }else if(field==='presetId'){
           const value=normalize(text).replace(/\s+/g,'').replace('∶',':');
           if(/^(?:auto|自动|自动识别)$/i.test(value))item.presetId='auto';

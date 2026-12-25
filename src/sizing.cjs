@@ -1,3 +1,4 @@
+const {officialSize}=require('./openai-models.cjs');
 const { presets } = require('./catalog.cjs');
 const { seedreamSize } = require('./seedream.cjs');
 
@@ -73,7 +74,9 @@ function resolveSize(model, presetId, prompt, reference, resolutionId) {
   if (!allowed.includes(resolution)) throw new Error(`此模型不支持 ${resolution} 分辨率`);
   if (model.defaultSizing) return {requested:picked.dimensions,desiredRatio:desired,ratio:null,resolution,size:null,adjusted:false};
   let size = null;
-  if (model.adapter === 'managed-image') {
+  if (model.adapter === 'openai-official') {
+    size=officialSize(model.id,resolution,actualRatio);
+  } else if (model.adapter === 'managed-image') {
     size = model.managedRule.sizes[resolution][actualRatio];
   } else if (model.adapter === 'grsai-image') {
     if(model.grsaiFamily==='gpt'&&model.resolutions.length>1)

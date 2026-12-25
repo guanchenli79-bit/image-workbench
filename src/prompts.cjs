@@ -30,6 +30,10 @@ function recipe(value){
     presetId:field(value.presetId||'auto',32,'画幅')
   };
   if(result.type==='image')result.resolution=field(value.resolution||'default',40,'分辨率');
+  if(result.type==='image'&&value.quality!=null){
+    if(!['auto','low','medium','high','xhigh','max'].includes(value.quality))throw new Error('请重新选择画质');
+    result.quality=value.quality;
+  }
   if(result.type==='video'&&Number.isInteger(value.seconds)&&value.seconds>0)result.seconds=value.seconds;
   return result;
 }

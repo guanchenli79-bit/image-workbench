@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = {view:'image',presetId:'auto',modelId:'gpt-image-2-vip',resolutionId:null,resolutionsByModel:{},references:[],imageModels:[],videoModels:[],presets:[],history:[],settings:null,activeSubmissions:0,lastSubmitAt:0,update:{state:'idle',version:null,percent:0},dismissedUpdateVersion:null,dismissedReadyVersion:null};
+const state = {view:'image',presetId:'auto',modelId:'gpt-image-2-vip',resolutionId:null,resolutionsByModel:{},quality:undefined,qualitiesByModel:Object.create(null),references:[],imageModels:[],videoModels:[],presets:[],history:[],settings:null,activeSubmissions:0,lastSubmitAt:0,update:{state:'idle',version:null,percent:0},dismissedUpdateVersion:null,dismissedReadyVersion:null};
 let toastTimer;
 let sizeNoteRequest=0;
 let workspaceBound=false;
@@ -60,6 +60,7 @@ function applyModelSnapshot(snapshot){
   if(!sameChannel){
     state.modelId=state.settings.selectedModels?.[state.view]||null;
     state.resolutionsByModel={};
+    state.qualitiesByModel=Object.create(null);
   }else if(!currentModels().some(model=>model.id===state.modelId)){
     state.modelId=state.settings.selectedModels?.[state.view]||null;
   }
@@ -374,6 +375,15 @@ function updateChannelPicker(){
   $('channelSelect').required=!custom;
   $('channelSelect').disabled=channelBusy;
   if(custom)$('channelSelect').value='';
+  $('presetKeyHint').hidden=custom||$('channelSelect').value!=='three';
+}
+function channelFailure(input,error){
+  const message=errorMessage(error);
+  if(input.channelId!=='three')return message;
+  if(/401|403|拒绝|权限/.test(message))return '无法读取渠道三的模型列表。请检查 API Key 所属项目及读取模型列表的权限。';
+  if(/429/.test(message))return '请求过于频繁或可用额度不足，请检查计费和限额后再试。';
+  if(/超时|网络|无法连接|fetch failed|timeout/i.test(message))return '无法连接渠道三，请检查网络或系统代理后再试。';
+  return message;
 }
 function openChannelSettings(){
   const dialog=$('settingsDialog');
@@ -411,7 +421,7 @@ async function withChannelForm(task){
   for(const button of controls)button.disabled=true;
   $('channelMessage').textContent='正在处理…';
   try{await task(input);}
-  catch(error){$('channelMessage').textContent=errorMessage(error);}
+  catch(error){$('channelMessage').textContent=channelFailure(input,error);}
   finally{
     channelBusy=false;
     for(const button of controls)button.disabled=false;
@@ -467,7 +477,7 @@ function bindChannelSettings(){
       if(result.syncError){
         resetChannelKey();
         showChannelKey(result.settings);
-        $('channelMessage').textContent='设置已保存，模型目录读取失败：'+result.syncError+
+        $('channelMessage').textContent='设置已保存，模型目录读取失败。'+channelFailure(input,result.syncError)+
           (result.settings.managedModelCount?'。管理端配置的模型仍可选择。':'');
         return;
       }
@@ -476,6 +486,7 @@ function bindChannelSettings(){
         showChannelKey(result.settings);
         $('channelMessage').textContent=result.settings.unsupportedCount?
           '地址和 Key 已保存。该接口返回的 '+result.settings.unsupportedCount+' 个生图模型待适配。':
+          result.settings.channelId==='three'?'已保存 Key，当前项目没有可用的图像模型。请核查模型访问权限后重新同步。':
           '地址和 Key 已保存。模型列表中没有可调用的绘图模型。';
         return;
       }
@@ -486,7 +497,7 @@ function bindChannelSettings(){
   $('verifyKeyButton').addEventListener('click',()=>withChannelForm(async input=>{
     const result=await window.workbench.verifySettings(input);
     if(!result.modelCount){
-      $('channelMessage').textContent='已读取模型列表，暂无已适配的绘图模型。';
+      $('channelMessage').textContent=input.channelId==='three'?'已连接，但未找到可用的图像模型。请检查当前项目的模型访问权限。':'已读取模型列表，暂无已适配的绘图模型。';
       return;
     }
     $('channelMessage').textContent=result.authVerified?
@@ -538,6 +549,7 @@ function renderModels() {
   if(state.view==='video')syncSmoothSelect('secondsSelect');
   renderRatios();
   renderResolutions();
+  renderQuality();
   updateSizeNote();
   renderModelSync();
   formUI.queueDraft();
@@ -557,6 +569,21 @@ function renderResolutions(){
   select.value=state.resolutionId;
   syncSmoothSelect('resolutionSelect');
 }
+function renderQuality(){
+  const model=state.view==='image'?currentModel():null;
+  const options=model?.qualities||[];
+  const select=$('qualitySelect');
+  if(openSmoothSelect?.select===select)closeSmoothSelect();
+  select.replaceChildren();
+  $('qualitySection').hidden=!options.length;
+  state.quality=qualityForModel(model,state.qualitiesByModel[model?.id]);
+  if(!options.length)return;
+  state.qualitiesByModel[model.id]=state.quality;
+  for(const id of options)select.add(new Option(qualityLabel(id)||id,id));
+  select.value=state.quality;
+  syncSmoothSelect('qualitySelect');
+  smoothSelects.get('qualitySelect').trigger.title='画质越高，生成时间和费用可能越高';
+}
 function renderRatios() {
   const grid=$('ratioGrid');grid.replaceChildren();
   const model=currentModel();
@@ -564,7 +591,7 @@ function renderRatios() {
   if(!options.some(preset=>preset.id===state.presetId))state.presetId='auto';
   for(const preset of options){
     const option=document.createElement('option');option.value=preset.id;
-    option.textContent=preset.id==='auto'?'auto · 自动识别':preset.label;
+    option.textContent=preset.id==='auto'?(model.qualities?.length?'自动识别':'auto · 自动识别'):preset.label;
     grid.append(option);
   }
   grid.value=state.presetId;
@@ -578,6 +605,8 @@ async function updateSizeNote() {
   const request=++sizeNoteRequest;const view=state.view;
   if(!model||model.adapter==='unsupported'){
     formUI.sizeHint(null);
+    $('resolvedSize').classList.remove('large-output');
+    $('resolvedSize').title='';
     $('resolvedSize').textContent=$('videoResolvedSize').textContent='实际提交尺寸：—';
     return;
   }
@@ -585,7 +614,11 @@ async function updateSizeNote() {
     if(!result||request!==sizeNoteRequest)return;
     formUI.sizeHint(result);
     const label=model.defaultSizing?'输出尺寸由接口决定':result.size?`实际提交尺寸：${result.size} · 比例 ${result.ratio}`:`实际提交比例：${result.ratio}`;
-    (view==='video'?$('videoResolvedSize'):$('resolvedSize')).textContent=label+(result.adjusted?'（已按模型能力适配）':'');
+    const target=view==='video'?$('videoResolvedSize'):$('resolvedSize');
+    const hint=largeImageHint(model,result.size);
+    target.classList.toggle('large-output',!!hint);
+    target.textContent=label+(hint?' · '+hint:result.adjusted?'（已按模型能力适配）':'');
+    target.title=hint?'大尺寸生成可能更慢，费用以渠道账单为准。':'';
   }catch{}
 }
 function renderReferenceHint(){formUI.referenceHint();}
@@ -721,6 +754,7 @@ async function quoteRecord(record,mode='all'){
     const p=resolveRecordParams(record,model,state.presets);
     state.presetId=p.ratio;
     if(type==='image')state.resolutionsByModel[model.id]=p.resolution;
+    if(type==='image'&&p.quality)state.qualitiesByModel[model.id]=p.quality;
     renderModels();
     if(type==='video'&&p.seconds){$('secondsSelect').value=p.seconds;syncSmoothSelect('secondsSelect');}
   }
@@ -778,6 +812,13 @@ function bindEvents(){bindStudio();productionUI.bind();document.querySelectorAll
     state.resolutionId=e.target.value;
     state.resolutionsByModel[currentModel().id]=e.target.value;
     updateSizeNote();formUI.queueDraft();window.updateEstimate?.();
+  });
+  $('qualitySelect').addEventListener('change',e=>{
+    const model=currentModel();
+    if(state.view!=='image'||!model?.qualities?.includes(e.target.value))return;
+    state.quality=e.target.value;
+    state.qualitiesByModel[model.id]=state.quality;
+    formUI.queueDraft();window.updateEstimate?.();
   });
   $('addReference').addEventListener('click',async()=>{
     const view=state.view;

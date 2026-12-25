@@ -1,11 +1,12 @@
 const CHANNELS = [
   {id:'one', label:'渠道一', baseUrl:'https://grsaiapi.com', provider:'grsai'},
-  {id:'two', label:'渠道二', baseUrl:'https://ark.cn-beijing.volces.com/api/v3', provider:'ark'}
+  {id:'two', label:'渠道二', baseUrl:'https://ark.cn-beijing.volces.com/api/v3', provider:'ark'},
+  {id:'three', label:'渠道三', baseUrl:'https://api.openai.com', provider:'openai'}
 ];
 const ARK_HOST = 'ark.cn-beijing.volces.com';
 const PROVIDER_HOSTS = new Map([
   ['grsaiapi.com','grsai'], ['grsai.dakka.com.cn','grsai'],
-  [ARK_HOST,'ark'],
+  [ARK_HOST,'ark'], ['api.openai.com','openai'],
   ['geeknow.top','geeknow'], ['www.geeknow.top','geeknow'],
   ['api.siliconflow.cn','siliconflow'], ['api.siliconflow.com','siliconflow']
 ]);
@@ -30,6 +31,12 @@ function normalizeBase(value) {
   let pathname = url.pathname.replace(/\/+$/, '');
   if (provider === 'grsai') pathname = pathname.replace(/\/v1\/api\/(?:generate|result)$/i, '/v1');
   pathname = pathname.replace(API_RESOURCE, '');
+  if(provider==='openai'){
+    // Old custom /v1 configurations have always been stored by origin, without /v1.
+    if(url.origin!=='https://api.openai.com'||!['','/v1'].includes(pathname))
+      throw new Error('请选择渠道三，或填写官方 HTTPS 基础地址 /v1');
+    return url.origin;
+  }
   if (provider === 'ark') {
     if (!pathname) pathname = '/api/v3';
     if (pathname !== '/api/v3')

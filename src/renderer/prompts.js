@@ -78,11 +78,12 @@ window.promptUI=(()=>{
     const model=currentModel();
     if(!model||model.adapter==='unsupported')return null;
     return {type:state.view,modelId:model.id,modelName:model.label,presetId:state.presetId,
-      resolution:state.resolutionId,seconds:Number($('secondsSelect').value)};
+      resolution:state.resolutionId,...(state.view==='image'&&state.quality?{quality:state.quality}:{}),seconds:Number($('secondsSelect').value)};
   }
   function details(params){
     return [params.modelName||params.modelId,params.presetId==='auto'?'自动画幅':params.presetId,
-      params.type==='video'?(params.seconds?params.seconds+' 秒':''):params.resolution==='default'?'模型默认':params.resolution].filter(Boolean).join(' · ');
+      params.type==='video'?(params.seconds?params.seconds+' 秒':''):params.resolution==='default'?'模型默认':params.resolution,
+      qualityLabel(params.quality)&&qualityLabel(params.quality)+'画质'].filter(Boolean).join(' · ');
   }
   function groupsOf(items){
     return [...new Set(items.map(item=>item.group))].sort((a,b)=>a.localeCompare(b,'zh-CN'));

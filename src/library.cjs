@@ -13,7 +13,7 @@ const validProject = value => String(value??'').replace(/[\x00-\x1f]/g,'').trim(
 function snapshot(record) {
   // Do not persist the endpoint, credentials, input files, raw API response or task URLs.
   const out={};
-  for(const key of ['type','modelId','modelName','prompt','presetId','resolution','actualRatio','actualSize','seconds','createdAt','completedAt']){
+  for(const key of ['type','modelId','modelName','prompt','presetId','resolution','quality','actualRatio','actualSize','seconds','createdAt','completedAt']){
     if(['string','number'].includes(typeof record[key]))out[key]=record[key];
   }
   out.referenceCount=Array.isArray(record.referenceIds)?record.referenceIds.length:Number(record.referenceCount)||0;

@@ -103,6 +103,7 @@ async function uploadReferences(settings, references, modelName) {
 }
 
 async function generateImage(settings, input, model, sizing, references) {
+  if(model.adapter==='openai-official')return require('./openai-request.cjs').generateOfficialImage(settings,input,model,sizing,references);
   const { prompt } = input;
   if (model.adapter === 'managed-image') {
     const rule=model.managedRule;

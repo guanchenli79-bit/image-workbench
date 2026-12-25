@@ -125,3 +125,12 @@
 .results-mode .count-title::after {content:'进度';font-size:13px}
 .results-mode #resetRows {display:none}
 .run-row {animation:none}
+
+.batch-dialog:not(.has-quality) .quality-title {display:none}
+.has-quality :is(.order-head,.order-row) {
+  gap:8px;
+  grid-template-columns:30px minmax(165px,1.5fr) minmax(160px,1.3fr) 86px 79px 81px 62px 96px 33px;
+}
+.has-quality .order-row select {padding-inline:7px}
+.has-quality .run-status {grid-column:7/9}
+.run-row>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

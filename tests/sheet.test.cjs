@@ -68,7 +68,7 @@ test('数量非法、过量、漏填、未知列、乱码和公式全部停止�
   assert.throws(()=>parse('提示词,数目,比例\n图,5,1:1'),/表头/);
   assert.throws(()=>parse('提示词,数量,张数\n图,3,4'),/重复/);
   assert.throws(()=>parse('云,model,0.3333,1K,2'),/比例格式/);
-  assert.throws(()=>parse('云,model,1:1,1K,2,3'),/多余列/);
+  assert.throws(()=>parse('云,model,1:1,1K,2,高,3'),/多余列/);
   assert.throws(()=>parse('=TODAY()'),/公式/);
   assert.throws(()=>parse('"云,3'),/双引号/);
   await assert.rejects(read(local('a.xls','')),/XLSX/);
@@ -93,4 +93,11 @@ test('XLSX 不读取公式、外链、多个非空工作表、异常压缩包或
     'xl/worksheets/sheet2.xml':'<worksheet><sheetData><row>'+row+'</row></sheetData></worksheet>'
   })),/单个可见工作表/);
   await assert.rejects(read(local('a.xlsx','damage')),/文件损坏/);
+});
+
+test('batch quality is optional, follows quantity and accepts named columns',()=>{
+  assert.deepEqual(parse('森林,gpt-image-2,16:9,2K,3'),[{prompt:'森林',modelId:'gpt-image-2',presetId:'16:9',resolutionId:'2K',count:3}]);
+  assert.equal(parse('山景,gpt-image-2,3:2,2K,2,高')[0].quality,'high');
+  assert.deepEqual(parse('画质\t提示词\n超高\t小鹿\nMAX\t云'),[{prompt:'小鹿',quality:'xhigh'},{prompt:'云',quality:'max'}]);
+  assert.throws(()=>parse('提示词,quality\n森林,ultra'),/画质/);
 });

@@ -33,11 +33,12 @@
     if(/@(?:缺失图|参考图|图片|图)\d+/.test(input.prompt))throw new Error('提示词中引用的图片缺失，请重新插入 @ 引用或移除该标记');
     if(input.presetId!=='auto'&&(model.defaultSizing||!model.ratios.includes(input.presetId)))throw new Error('当前模型不支持此画幅，请重新选择');
     if(input.type==='image'&&!(model.resolutions||['default']).includes(input.resolutionId))throw new Error('当前模型不支持此分辨率，请重新选择');
+    if(input.type==='image'&&model.qualities?.length&&!model.qualities.includes(input.quality))throw new Error('当前模型不支持此画质，请重新选择');
     if(input.type==='video'&&!model.seconds?.some(sec=>Number(sec)===Number(input.seconds)))throw new Error('当前模型不支持此时长，请重新选择');
   }
   function diskDraft(input){
-    const {modelId,prompt,presetId,resolutionId,seconds}=input;
-    return {modelId,prompt,presetId,resolutionId,seconds,referenceCount:input.references.length};
+    const {modelId,prompt,presetId,resolutionId,quality,seconds}=input;
+    return {modelId,prompt,presetId,resolutionId,quality,seconds,referenceCount:input.references.length};
   }
   if(typeof module!=='undefined'&&typeof document==='undefined'){
     module.exports={mentionsToPrompt,remapMentions,referenceLimit,referenceIssue,validateInput,diskDraft};
@@ -61,6 +62,7 @@
     return {type:state.view,modelId:currentModel()?.id,
       prompt,...(prompt!==text?{promptTemplate:text}:{}),
       presetId:state.presetId,resolutionId:state.view==='image'?state.resolutionId:undefined,
+      ...(state.view==='image'&&state.quality?{quality:state.quality}:{}),
       referenceIds:state.references.map(r=>r.id),referenceDimensions:referenceDimensions(),
       ruleRevision:state.settings.ruleRevision,seconds:Number($('secondsSelect').value)};
   }
@@ -83,6 +85,7 @@
     if(!ready||restoring)return;
     const draft={modelId:state.modelId,prompt:$('promptInput').value,presetId:state.presetId,
       resolutionId:state.view==='image'?state.resolutionId:undefined,
+      quality:state.view==='image'?state.quality:undefined,
       seconds:state.view==='video'?Number($('secondsSelect').value):undefined,
       references:state.references.slice()};
     drafts.set(state.view,draft);
@@ -105,6 +108,7 @@
       if(model)state.modelId=model.id;
       state.presetId=typeof draft.presetId==='string'?draft.presetId:'auto';
       if(view==='image'&&model&&model.resolutions?.includes(draft.resolutionId))state.resolutionsByModel[model.id]=draft.resolutionId;
+      if(view==='image'&&model?.qualities?.includes(draft.quality))state.qualitiesByModel[model.id]=draft.quality;
       state.references=active?.references.slice()||[];
       $('promptInput').value=typeof draft.prompt==='string'?draft.prompt.slice(0,8000):'';
       $('promptCount').textContent=$('promptInput').value.length+' / 8000';

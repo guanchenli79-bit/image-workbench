@@ -1,6 +1,6 @@
 {
   "name": "image-workbench",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "private": true,
   "description": "画境图像与视频创作工作台",
   "main": "src/main.cjs",
@@ -31,6 +31,8 @@
     },
     "files": [
       "src/**/*",
+      "!src/admin-approval-token.cjs",
+      "!src/admin-vault.cjs",
       "!src/admin-main.cjs",
       "!src/admin-preload.cjs",
       "!src/admin-license.cjs",

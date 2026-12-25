@@ -35,6 +35,7 @@ window.productionUI=(()=>{
     state.modelId=input.modelId;
     state.presetId=input.presetId;
     if(input.resolutionId)state.resolutionsByModel[input.modelId]=input.resolutionId;
+    if(input.quality)state.qualitiesByModel[input.modelId]=input.quality;
     renderModels();
     if(input.seconds&&state.view==='video'){
       $('secondsSelect').value=String(input.seconds);syncSmoothSelect('secondsSelect');
@@ -47,7 +48,7 @@ window.productionUI=(()=>{
   function estimate(inputs){
     let sum=0;
     for(const item of inputs){
-      const unit=prices.unit(item.modelId,item.resolutionId);
+      const unit=prices.unit(item.modelId,item.resolutionId,item.quality);
       if(unit==null)return null;
       sum+=unit;
     }
@@ -57,7 +58,7 @@ window.productionUI=(()=>{
     if(!state.settings)return;
     $('orderOptions').hidden=state.view!=='image';
     if(state.view==='image'&&base&&base!==state.settings.baseUrl&&!rows.length)base='';
-    const unit=prices.unit(state.modelId,state.resolutionId);
+    const unit=prices.unit(state.modelId,state.resolutionId,state.quality);
     $('estimateCost').textContent=unit==null?'费用未知 · 设置单价':'预计 '+money(unit*count())+' ›';
     $('estimateCost').title='按本机配置的每次请求单价估算，实际费用以渠道账单为准。点击管理价格表';
     updateGenerateLabel();
@@ -109,6 +110,7 @@ window.productionUI=(()=>{
     if(record.referenceIds&&record.status==='failed'&&!confirm('这将新建付费请求，请先核对原任务账单。确认重新生成？'))return;
     const input={type:record.type,modelId:record.modelId,baseUrl:record.baseUrl,presetId:record.actualRatio||record.presetId||'auto',
       resolutionId:record.type==='image'?record.resolution:undefined,seconds:record.seconds,prompt:record.prompt,
+      quality:record.quality??qualityForModel(state.imageModels.find(m=>record.type==='image'&&m.id===record.modelId)),
       referenceIds:record.referenceIds||[],promptTemplate:record.promptTemplate,referenceDimensions:record.referenceDimensions,ruleRevision:state.settings.ruleRevision};
     formUI.validate(input);
     if(input.referenceIds.length)await api.lookupReferences(input.referenceIds);
@@ -129,7 +131,7 @@ window.productionUI=(()=>{
   function resetCompare(){zoom=1;dx=dy=0;origin=null;drawCompare();}
   function diff(a,b){
     const left=describe(a),right=describe(b);
-    const items=[['模型','modelId'],['比例','actualRatio'],['分辨率','resolution'],['尺寸','actualSize'],['提示词','prompt']];
+    const items=[['模型','modelId'],['比例','actualRatio'],['分辨率','resolution'],['画质','quality'],['尺寸','actualSize'],['提示词','prompt']];
     const fields=items.filter(([,key])=>a[key]!==b[key]).map(([label])=>label);
     const host=$('diffInfo');
     host.replaceChildren(element('span','',left),element('b','',fields.length?'差异 · '+fields.join(' / '):'参数与提示词一致'),element('span','',right));
@@ -167,12 +169,12 @@ window.productionUI=(()=>{
     <div class="batch-tools"><button id="newRow">＋ 添加一行</button><button id="importData">导入表格 / 粘贴</button>
       <button id="useCurrent">从图像表单添加</button><button id="resetRows">清空</button></div>
     <div id="batchInput" hidden>
-      <p>TXT 每行一条，或粘贴 Excel 表格。列顺序为提示词、模型、比例、分辨率、数量，除提示词外均可留空。画幅列请设为文本。</p>
+      <p>TXT 每行一条，或粘贴 Excel 表格。列顺序为提示词、模型、比例、分辨率、数量、画质，除提示词外均可留空。画幅列请设为文本。</p>
       <textarea id="pasteRows" placeholder="例如，一只白鹭掠过山间湖面"></textarea>
       <div class="batch-tools"><button id="chooseRows">选择 XLSX / CSV / TXT</button>
       <input id="sheetFile" type="file" accept=".txt,.csv,.xlsx" hidden><button id="readRows">添加粘贴内容</button></div>
     </div>
-    <div class="batch-scroll"><div class="order-head"><span>序号</span><span>提示词</span><span>图像模型</span><span>画幅</span><span>分辨率</span><span class="count-title">次数</span><span class="ref-title">参考图</span><span></span></div>
+    <div class="batch-scroll"><div class="order-head"><span>序号</span><span>提示词</span><span>图像模型</span><span>画幅</span><span>分辨率</span><span class="quality-title">画质</span><span class="count-title">次数</span><span class="ref-title">参考图</span><span></span></div>
       <div id="orderRows"></div></div>
     <div id="batchMessage" role="status"></div>
     <div class="batch-bottom"><label>队列并发 <select id="parallelism"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
@@ -188,13 +190,15 @@ window.productionUI=(()=>{
     const resolutionId=item.resolutionId||model.defaultResolution||model.resolutions?.[0]||'default';
     if(presetId!=='auto'&&(model.defaultSizing||!model.ratios.includes(presetId)))throw new Error(model.label+' 不支持画幅 '+presetId);
     if(!(model.resolutions||['default']).includes(resolutionId))throw new Error(model.label+' 不支持 '+resolutionId);
-    return {modelId:model.id,presetId,resolutionId,prompt:item.prompt||'',count:item.count||1,refs:item.refs||[]};
+    const quality=qualityForModel(model,item.quality);
+    if(item.quality&&item.quality!==quality)throw new Error(model.label+' 不支持画质 '+item.quality);
+    return {modelId:model.id,presetId,resolutionId,quality,prompt:item.prompt||'',count:item.count||1,refs:item.refs||[]};
   }
   function summary(){
     if(!$('batchSummary'))return;
     const n=rows.reduce((total,row)=>total+(row.count||0),0);
-    const known=rows.every(row=>prices.unit(row.modelId,row.resolutionId)!=null);
-    const cost=known?money(rows.reduce((v,r)=>v+prices.unit(r.modelId,r.resolutionId)*r.count,0)):'单价未设置';
+    const known=rows.every(row=>prices.unit(row.modelId,row.resolutionId,row.quality)!=null);
+    const cost=known?money(rows.reduce((v,r)=>v+prices.unit(r.modelId,r.resolutionId,r.quality)*r.count,0)):'单价未设置';
     $('batchSummary').textContent=!rows.length?'添加新行可继续创作':rows.length+' 行 · '+n+' 次请求 · '+(known?'预估 ':'')+cost;
     $('beginBatch').disabled=busy||n===0||n>100;
     $('beginBatch').textContent=n>100?'每批最多 100 次':busy?'正在加入…':'加入队列';
@@ -213,6 +217,8 @@ window.productionUI=(()=>{
   }
   function paintRows(){
     $('batchDialog').classList.remove('results-mode');
+    const showQuality=choices().some(model=>model.qualities?.length);
+    $('batchDialog').classList.toggle('has-quality',showQuality);
     const host=$('orderRows');host.replaceChildren();
     rows.forEach((row,i)=>{
       const model=modelFor(row.modelId);
@@ -224,6 +230,7 @@ window.productionUI=(()=>{
       const modelInput=makeSelect('模型',choices(),row.modelId,id=>{
         const next=modelFor(id);
         row.modelId=id;
+        row.quality=qualityForModel(next,row.quality);
         if(next.defaultSizing||!next.ratios.includes(row.presetId))row.presetId='auto';
         if(!next.resolutions?.includes(row.resolutionId))row.resolutionId=next.defaultResolution||next.resolutions?.[0]||'default';
         paintRows();
@@ -231,6 +238,8 @@ window.productionUI=(()=>{
       const ratios=['auto',...(model?.defaultSizing?[]:model?.ratios||[])].map(id=>({id,label:id==='auto'?'自动':id}));
       const ratio=makeSelect('比例',ratios,row.presetId,v=>row.presetId=v);
       const size=makeSelect('分辨率',(model?.resolutions||['default']).map(id=>({id,label:id==='default'?'默认':id})),row.resolutionId,v=>row.resolutionId=v);
+      const quality=model?.qualities?.length?
+        makeSelect('画质',model.qualities.map(id=>({id,label:qualityLabel(id)})),row.quality,v=>row.quality=v):element('span','','—');
       const n=element('input');n.type='number';n.min=1;n.max=100;n.value=row.count;
       n.oninput=()=>{row.count=Number(n.value);summary();};
       const images=element('div','row-refs');
@@ -256,7 +265,9 @@ window.productionUI=(()=>{
       images.append(add);
       const remove=element('button','delete-row','×');remove.title='移除这行';
       remove.onclick=()=>{rows.splice(i,1);release(row.refs);paintRows();};
-      box.append(element('span','',String(i+1).padStart(2,'0')),prompt,modelInput,ratio,size,n,images,remove);
+      box.append(element('span','',String(i+1).padStart(2,'0')),prompt,modelInput,ratio,size);
+      if(showQuality)box.append(quality);
+      box.append(n,images,remove);
       host.append(box);
     });
     if(!rows.length)host.append(element('p','no-rows','点击「添加一行」或导入提示词，开始新的一批创作'));
@@ -279,6 +290,8 @@ window.productionUI=(()=>{
   function progressRows(selected){
     const host=$('orderRows');
     if(rows.length||!selected.length||!$('batchDialog').open)return;
+    const showQuality=selected.some(record=>record.quality);
+    $('batchDialog').classList.toggle('has-quality',showQuality);
     const fragment=document.createDocumentFragment();
     for(const r of selected){
       const item=element('div','order-row run-row');
@@ -293,8 +306,9 @@ window.productionUI=(()=>{
         setView('image');
       };
       item.append(element('span','',String(r.batchNumber).padStart(2,'0')),name,element('span','',r.modelName),
-        element('span','',r.actualRatio||'默认'),element('span','',r.resolution==='default'?'默认':r.resolution),
-        status,locate);
+        element('span','',r.actualRatio||'默认'),element('span','',r.resolution==='default'?'默认':r.resolution));
+      if(showQuality)item.append(element('span','',qualityLabel(r.quality)||'—'));
+      item.append(status,locate);
       fragment.append(item);
     }
     host.replaceChildren(fragment);
@@ -340,7 +354,7 @@ window.productionUI=(()=>{
     const requests=[];
     rows.forEach((row,i)=>{
       const first=row.refs[0];
-      const input={baseUrl:base,modelId:row.modelId,presetId:row.presetId,resolutionId:row.resolutionId,
+      const input={baseUrl:base,modelId:row.modelId,presetId:row.presetId,resolutionId:row.resolutionId,quality:row.quality,
         type:'image',ruleRevision:state.settings.ruleRevision,referenceIds:row.refs.map(r=>r.id),
         referenceDimensions:first?{width:first.width,height:first.height}:null,
         prompt:formUI.mentionsToPrompt(row.prompt.trim(),row.refs.length),promptTemplate:row.prompt.trim()};

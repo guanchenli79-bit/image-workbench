@@ -131,6 +131,7 @@
           <div class="params">
             <section class="field"><h3>画幅比例</h3><div class="ratio-wrap"><i id="ratioShape"></i><select id="ratioGrid" aria-label="选择画幅比例"></select></div></section>
             <section class="field" id="resolutionSection"><h3 title="高分辨率可能增加扣费">分辨率</h3><div><select id="resolutionSelect" aria-label="选择分辨率"></select></div></section>
+            <section class="field" id="qualitySection" hidden><h3 title="高画质可能增加费用和生成时间">画质</h3><div><select id="qualitySelect" aria-label="选择画质"></select></div></section>
             <section class="field" id="secondsLabel" hidden><h3>时长（秒）</h3><div><select id="secondsSelect" aria-label="选择时长"></select></div></section>
           </div>
         </div>
@@ -163,6 +164,7 @@
       <div class="modal-head"><h2 id="settingsTitle">接口渠道</h2><button class="modal-close" id="closeSettingsDialog" type="button" aria-label="关闭">×</button></div>
       <label class="field-label" for="channelSelect">选择渠道</label>
       <select id="channelSelect"></select>
+      <p class="input-note" id="presetKeyHint" hidden>使用该渠道的 API Key。需已开通 API 计费和图像模型权限，测试连接不会生成图片。</p>
       <details id="advancedChannel" class="advanced-channel">
         <summary>高级设置</summary>
         <label class="field-label" for="baseUrlInput">接口地址</label>

@@ -27,3 +27,5 @@
 .price-dialog .price-info {margin-right:auto;line-height:1.5}
 .price-dialog .price-error {color:var(--danger)}
 .price-dialog .price-empty {padding:45px 0;color:var(--muted);text-align:center}
+.price-dialog .with-quality .price-entry {grid-template-columns:minmax(0,1fr) 66px 60px 110px 55px}
+.price-dialog .price-quality {justify-self:start;color:var(--accent);background:var(--accent-soft);border-radius:7px;padding:4px 8px;font-size:13px;white-space:nowrap}

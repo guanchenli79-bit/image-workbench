@@ -119,6 +119,7 @@ function availableImage(item){
 function currentEntry(){return galleryEntries.find(item=>item.key===chosenKey);}
 function describe(record){
   return [record.modelName,record.actualRatio,record.resolution!=='default'&&record.resolution,
+    record.type==='image'&&qualityLabel(record.quality)&&qualityLabel(record.quality)+'画质',
     record.type==='video'&&record.seconds&&record.seconds+' 秒'].filter(Boolean).join(' · ');
 }
 function updateTime(){
@@ -341,7 +342,7 @@ function renderLibrary(){
     summary.append(check,element('strong','',record.modelName),time);
     const caption=element('p','',record.prompt);
     caption.title=record.prompt;
-    body.append(summary,caption,element('small','hint',[formatDate(record.createdAt),record.actualSize].filter(Boolean).join(' · ')));
+    body.append(summary,caption,element('small','hint',[formatDate(record.createdAt),record.actualSize,qualityLabel(record.quality)&&qualityLabel(record.quality)+'画质'].filter(Boolean).join(' · ')));
     if(isWorking(record)&&record.status!=='queued')body.append(progressElement(record));
     if(record.error||record.lastPollError&&isWorking(record))body.append(element('div','failure',record.error||record.lastPollError));
     if(record.prompt||record.status==='complete'){
@@ -474,13 +475,16 @@ function bindStudio(){
     toast('已添加为参考图');
   });
   onAction('resetForm',async()=>{
-    if((state.references.length||$('promptInput').value)&&!window.confirm('重置当前提示词、参考图和尺寸设置？'))return;
+    if((state.references.length||$('promptInput').value)&&!window.confirm('重置当前提示词、参考图和创作参数？'))return;
     productionUI.captureUndo();
     state.references=[];
     $('promptInput').value='';
     $('promptCount').textContent='0 / 8000';
     state.presetId='auto';
-    if(currentModel())delete state.resolutionsByModel[currentModel().id];
+    if(currentModel()){
+      delete state.resolutionsByModel[currentModel().id];
+      delete state.qualitiesByModel[currentModel().id];
+    }
     renderModels();
     formUI.refresh();
     $('promptInput').focus();

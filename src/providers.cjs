@@ -3,6 +3,7 @@ const {networkFetch} = require('./network.cjs');
 const {providerFor,normalizeBase,imageApiBases} = require('./channels.cjs');
 const {seedreamSpec,modelGoSeedreamSpec} = require('./seedream.cjs');
 const {siliconFlowSpec} = require('./siliconflow.cjs');
+const {officialCatalog} = require('./openai-models.cjs');
 const {ruleUrl} = require('./model-rules.cjs');
 
 const GRS_RATIOS=['1:1','16:9','9:16','4:3','3:4','3:2','2:3','5:4','4:5','21:9'];
@@ -104,6 +105,13 @@ function openAiSpec(entry) {
 function imageListFromModels(payload,provider,imageApiBase) {
   const rows = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : null;
   if (!rows) throw new Error('接口未返回标准模型列表');
+  if(provider==='openai'){
+    const ids=rows.map(modelIdOf).filter(validModelId);
+    const models=officialCatalog(ids);
+    const supported=new Set(models.map(model=>model.id));
+    const unsupportedModels=[...new Set(ids.filter(id=>/^(?:gpt-image|chatgpt-image|dall-e)-/i.test(id)&&!supported.has(id)))];
+    return {models,unsupportedModels,unsupportedCount:unsupportedModels.length};
+  }
   const models = new Map();
   const unsupportedModels = new Set();
   for (const row of rows) {
@@ -134,6 +142,16 @@ function imageListFromModels(payload,provider,imageApiBase) {
 }
 
 async function discoverModelList(settings,provider,fetcher) {
+  if(provider==='openai'){
+    const apiBase='https://api.openai.com/v1';
+    if(!/^[\x21-\x7e]+$/.test(settings.apiKey))throw new Error('请检查 API Key，不能包含空格、换行或非英文符号');
+    const result=await fetchModelList(apiBase+'/models',settings.apiKey,async(url,options)=>{
+      try{return await fetcher(url,{...options,credentials:'omit',cache:'no-store'});}
+      catch{throw new Error('无法连接渠道三，请检查网络或系统代理后再试');}
+    });
+    if(!result)throw new Error('渠道三未返回模型列表，请检查项目权限');
+    return {payload:result,apiBase};
+  }
   if(settings.modelsPath){
     const url=ruleUrl(settings.baseUrl,settings.modelsPath,'models')+(provider==='siliconflow'?'?type=image':'');
     const result=await fetchModelList(url,settings.apiKey,fetcher);
